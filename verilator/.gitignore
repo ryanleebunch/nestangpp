@@ -1,0 +1,6 @@
+obj_dir*/
+sd.img
+sdcard/
+*.fst
+*.bmp
+tests/out/

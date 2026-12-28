@@ -2,6 +2,10 @@
 
 // VRC1 (75)
 module VRC1(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -39,61 +43,49 @@ assign audio_b      = enable ? {1'b0, audio_in[15:1]} : 16'hZ;
 wire [21:0] prg_aout, chr_aout;
 wire prg_allow;
 wire chr_allow;
-reg vram_a10;
+wire vram_a10;
 wire vram_ce;
 reg [15:0] flags_out = 0;
 
 reg [3:0] prg_bank0, prg_bank1, prg_bank2;
 reg [4:0] chr_bank0, chr_bank1;
-reg [1:0] mirroring;
+reg mirroring;                    // 0 = vertical, 1 = horizontal
 reg [3:0] prg_tmp;
-reg [4:0] chr_tmp;
+assign scan_out = mirroring;
 
 always @(posedge clk)
-	if (~enable) begin
-		// Set value for mirroring
-		mirroring[1:0] <= {flags[16], !flags[14]};
-	end else if (ce) begin
-		if (prg_ain[15] & prg_write) begin
-			case (prg_ain[14:12])
-			3'b000:  prg_bank0      <= prg_din[3:0];  // PRG bank 0x8000-0x9FFF
-			3'b001:  {chr_bank1[4],chr_bank0[4],mirroring[0]} <= prg_din[2:0];
-			3'b010:  prg_bank1      <= prg_din[3:0];  // PRG bank 0xA000-0xBFFF
-			3'b100:  prg_bank2      <= prg_din[3:0];  // PRG bank 0xC000-0xEFFF
-			3'b110:  chr_bank0[3:0] <= prg_din[3:0];  // CHR bank 0x0000-0x0FFF
-			3'b111:  chr_bank1[3:0] <= prg_din[3:0];  // CHR bank 0x1000-0x1FFF
-			endcase
-		end
-	end
-
-always begin
-	// mirroring mode
-	casez(mirroring[1:0])
-		2'b00   :   vram_a10 = {chr_ain[10]};    // vertical
-		2'b01   :   vram_a10 = {chr_ain[11]};    // horizontal
-		2'b1?   :   vram_a10 = {mirroring[0]};   // 4 screen // Not implemented
-	endcase
-
-	// PRG ROM bank size select
-	casez(prg_ain[14:13])
-		2'b00 : prg_tmp = prg_bank0;
-		2'b01 : prg_tmp = prg_bank1;
-		2'b10 : prg_tmp = prg_bank2;
-		2'b11 : prg_tmp = 4'b1111;
-	endcase
-
-	// PRG ROM bank size select
-	casez(chr_ain[12])
-		1'b0 : chr_tmp = chr_bank0;
-		1'b1 : chr_tmp = chr_bank1;
+if (~enable) begin
+	{prg_bank0, prg_bank1, prg_bank2, chr_bank0, chr_bank1, mirroring} <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{prg_bank0, prg_bank1, prg_bank2, chr_bank0, chr_bank1, mirroring} <=
+			{scan_in, prg_bank0, prg_bank1, prg_bank2, chr_bank0, chr_bank1, mirroring} >> 1;
+end else if (ce && prg_ain[15] && prg_write) begin
+	case (prg_ain[14:12])
+		3'b000:  prg_bank0      <= prg_din[3:0];  // PRG bank 0x8000-0x9FFF
+		3'b001:  {chr_bank1[4], chr_bank0[4], mirroring} <= prg_din[2:0];
+		3'b010:  prg_bank1      <= prg_din[3:0];  // PRG bank 0xA000-0xBFFF
+		3'b100:  prg_bank2      <= prg_din[3:0];  // PRG bank 0xC000-0xDFFF
+		3'b110:  chr_bank0[3:0] <= prg_din[3:0];  // CHR bank 0x0000-0x0FFF
+		3'b111:  chr_bank1[3:0] <= prg_din[3:0];  // CHR bank 0x1000-0x1FFF
+		default: ;
 	endcase
 end
 
+always @*
+	case (prg_ain[14:13])
+		2'b00: prg_tmp = prg_bank0;
+		2'b01: prg_tmp = prg_bank1;
+		2'b10: prg_tmp = prg_bank2;
+		2'b11: prg_tmp = 4'b1111;       // 0xE000-0xFFFF: last bank
+	endcase
+
+assign vram_a10 = mirroring ? chr_ain[11] : chr_ain[10];
 assign vram_ce = chr_ain[13];
 assign prg_aout = {5'b00_000, prg_tmp, prg_ain[12:0]};
 assign prg_allow = prg_ain[15] && !prg_write;
 assign chr_allow = flags[15];
-assign chr_aout = {5'b10_000, chr_tmp, chr_ain[11:0]};
+assign chr_aout = {5'b10_000, chr_ain[12] ? chr_bank1 : chr_bank0, chr_ain[11:0]};
 
 endmodule
 
@@ -203,6 +195,10 @@ endmodule
 
 // VRC2 and VRC4
 module VRC24(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -277,12 +273,18 @@ always @(posedge clk)
 		chr_bank5 <= 9'd5;
 		chr_bank6 <= 9'd6;
 		chr_bank7 <= 9'd7;
+	end else if (scan_en) begin
+		if (scan_shift)
+			{prg_bank0, prg_bank1, chr_bank0, chr_bank1, chr_bank2, chr_bank3, chr_bank4, chr_bank5, chr_bank6, chr_bank7, mirroring, prg_invert} <=
+				{scan_in, prg_bank0, prg_bank1, chr_bank0, chr_bank1, chr_bank2, chr_bank3, chr_bank4, chr_bank5, chr_bank6, chr_bank7, mirroring, prg_invert} >> 1;
 	end else if (ce) begin
 		if (prg_ain[15] & prg_write) begin
 			casez ({prg_ain[14:12], registers, mapperVRC4})
 				6'b000_??_?:  prg_bank0      <= prg_din[4:0];  // PRG bank 0x8000-0x9FFF or 0xC000-0xDFFF
 				6'b001_??_0:  mirroring[0]   <= prg_din[0];
-				6'b001_0?_1:  mirroring      <= prg_din[1:0];
+				// Wai Wai World has a VRC2, which only uses bit 0, and writes $FF here. Without an NES 2.0 header it looks
+				// like a VRC4.
+				6'b001_0?_1:  mirroring      <= {prg_din[1] & (prg_din != 8'hFF), prg_din[0]};
 				6'b001_1?_1:  prg_invert     <= prg_din[1];
 				6'b010_??_?:  prg_bank1      <= prg_din[4:0];  // PRG bank 0xA000-0xBFFF
 				6'b011_00_?:  chr_bank0[3:0] <= prg_din[3:0];  // CHR bank 0x0000-0x03FF
@@ -306,7 +308,7 @@ always @(posedge clk)
 		end
 	end
 
-always begin
+always @* begin
 	// mirroring mode
 	casez(mirroring[1:0])
 		2'b00   :   vram_a10 = {chr_ain[10]};    // vertical
@@ -353,11 +355,15 @@ wire irqc  = {prg_ain[15:12],registers[1:0]}==6'b1111_10; // 0xF002
 wire irqa  = {prg_ain[15:12],registers[1:0]}==6'b1111_11; // 0xF003
 wire irqout;
 assign irq = irqout & mapperVRC4;
-vrcIRQ vrc4irq(clk,enable,prg_write,{irqlh,irqll},irqc,irqa,prg_din,irqout,ce);
+vrcIRQ vrc4irq(clk,enable,prg_write,{irqlh,irqll},irqc,irqa,prg_din,irqout,ce,scan_en,scan_shift,prg_invert,scan_out);
 
 endmodule
 
 module VRC6(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -425,7 +431,8 @@ MAPVRC6 vrc6(m2[7], m2_n, clk, enable, prg_write, nesprg_oe, 0,
 	neschrdout, neschr_oe, chr_allow, chrram_oe, wram_oe, wram_we, prgram_we,
 	prgram_oe, chr_aout[18:10], ramprgaout, irq, vram_ce,// exp6,
 	0, 7'b1111111, 6'b111111, flags[14], flags[16], flags[15],
-	ce, flags[1]);
+	ce, flags[1],
+	scan_en, scan_shift, scan_in, scan_out);
 
 assign chr_aout[21:19] = 3'b100;
 assign chr_aout[9:0] = chr_ain[9:0];
@@ -557,7 +564,7 @@ wire irql = {prg_ain[15:12],prg_ain43}==5'b11101; // 0xE008 or 0xE010
 wire irqc = {prg_ain[15:12],prg_ain43}==5'b11110; // 0xF000
 wire irqa = {prg_ain[15:12],prg_ain43}==5'b11111; // 0xF008 or 0xF010
 
-vrcIRQ vrc7irq(clk,enable,prg_write,{irql,irql},irqc,irqa,prg_din,irq,ce);
+vrcIRQ vrc7irq(clk,enable,prg_write,{irql,irql},irqc,irqa,prg_din,irq,ce,1'b0,1'b0,1'b0,);
 
 endmodule
 
@@ -605,7 +612,11 @@ module MAPVRC6(     //signal descriptions in powerpak.v
 
 	input ce,// add
 	//output [15:0] audio,
-	input mapper26
+	input mapper26,
+	input scan_en,     // freeze, see savestate.sv
+	input scan_shift,  // shift the scan chain by one bit
+	input scan_in,
+	output scan_out
 
 );
 	//wire [15:0] ain=prgain;                             //MAP18
@@ -625,7 +636,11 @@ module MAPVRC6(     //signal descriptions in powerpak.v
 		if (~enable)
 			{prgbank8, prgbankC, mirror, chrbank0, chrbank1, chrbank2,
 				chrbank3, chrbank4, chrbank5, chrbank6, chrbank7} <= 0;
-		else if(ce && nesprg_we) begin
+		else if(scan_en) begin
+			if(scan_shift)
+				{prgbank8, prgbankC, mirror, chrbank0, chrbank1, chrbank2, chrbank3, chrbank4, chrbank5, chrbank6, chrbank7} <=
+					{scan_in, prgbank8, prgbankC, mirror, chrbank0, chrbank1, chrbank2, chrbank3, chrbank4, chrbank5, chrbank6, chrbank7} >> 1;
+		end else if(ce && nesprg_we) begin
 			casex({ain[15:12],ain[1:0]})
 				6'b1000xx:prgbank8<=nesprgdin[4:0]; //800x
 				6'b1100xx:prgbankC<=nesprgdin[5:0]; //C00x
@@ -670,7 +685,7 @@ module MAPVRC6(     //signal descriptions in powerpak.v
 		end
 	end
 
-	vrcIRQ vrc6irq(clk20,enable,nesprg_we,{irql,irql},irqc,irqa,nesprgdin,irq,ce);
+	vrcIRQ vrc6irq(clk20,enable,nesprg_we,{irql,irql},irqc,irqa,nesprgdin,irq,ce,scan_en,scan_shift,chrbank7[0],scan_out);
 
 //mirroring
 	assign ramchraout[10]=!chrain[13] ? chrbank[10] : ((mirror==0 & chrain[10]) | (mirror==1 & chrain[11]) | (mirror==3));
@@ -709,7 +724,11 @@ module vrcIRQ(
 	input irqack_add,
 	input [7:0] nesprgdin,
 	output irq,
-	input ce
+	input ce,
+	input scan_en,     // freeze, see savestate.sv
+	input scan_shift,  // shift the scan chain by one bit
+	input scan_in,
+	output scan_out
 );
 
 reg [7:0] irqlatch;
@@ -717,7 +736,10 @@ reg irqM,irqE,irqA;
 always@(posedge clk20) begin
 	if (~enable)
 		{irqM, irqA, irqlatch} <= 0;
-	else if(ce && nesprg_we) begin
+	else if(scan_en) begin
+		if(scan_shift)
+			{irqM, irqA, irqlatch} <= {scan_in, irqM, irqA, irqlatch} >> 1;
+	end else if(ce && nesprg_we) begin
 		if (irqlatch_add == 2'b11)
 			irqlatch<=nesprgdin;                      //F000
 		else if (irqlatch_add == 2'b10)
@@ -739,7 +761,10 @@ wire setE=nesprg_we & irqctrl_add & nesprgdin[1];
 always@(posedge clk20) begin
 	if (~enable)
 		{irqcnt, scalar, line} <= 0;
-	else if(setE) begin
+	else if(scan_en) begin
+		if(scan_shift)
+			{irqcnt, scalar, line} <= {irqlatch[0], irqcnt, scalar, line} >> 1;
+	end else if(setE) begin
 		scalar<=113;
 		line<=0;
 		irqcnt<=irqlatch;
@@ -763,6 +788,9 @@ always@(posedge clk20) begin
 	if(~enable) begin
 		irqE<=0;
 		timeout<=0;
+	end else if (scan_en) begin
+		if (scan_shift)
+			{irqE, timeout} <= {line[0], irqE, timeout} >> 1;
 	end else if (ce) begin
 		if(nesprg_we & (irqctrl_add | irqack_add)) //write Fxx1 or Fxx2
 			timeout<=0;
@@ -777,6 +805,7 @@ always@(posedge clk20) begin
 end
 
 assign irq=timeout & irqE;
+assign scan_out=timeout;
 
 endmodule
 
@@ -834,6 +863,10 @@ assign audio_out = soff ? audio_in[15:1] : (audio_mixed[16] ? 16'hFFFF : audio_m
 endmodule
 
 module vrc6_mixed (
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input         clk,
 	input         ce,    // Negedge M2 (aka CPU ce)
 	input         enable,
@@ -846,6 +879,7 @@ module vrc6_mixed (
 );
 
 vrc6sound snd_vrc6 (
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out),
 	.clk(clk),
 	.ce(ce),
 	.enable(enable),
@@ -879,6 +913,10 @@ vrc6sound snd_vrc6 (
 endmodule
 
 module vrc6sound(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input clk,
 	input ce,
 	input enable,
@@ -911,6 +949,10 @@ always@(posedge clk) begin
 		en0<=0;
 		en1<=0;
 		en2<=0;
+	end else if(scan_en) begin
+		if(scan_shift)
+			{mode0, mode1, vol0, vol1, vol2, duty0, duty1, freq0, freq1, freq2, div0, div1, div2, en0, en1, en2, duty0cnt, duty1cnt, duty2cnt, acc} <=
+				{scan_in, mode0, mode1, vol0, vol1, vol2, duty0, duty1, freq0, freq1, freq2, div0, div1, div2, en0, en1, en2, duty0cnt, duty1cnt, duty2cnt, acc} >> 1;
 	end else if(ce) begin
 		if(wr) begin
 			case(ain)
@@ -969,6 +1011,7 @@ wire [4:0] ch2=en2?acc[7:3]:5'd0;
 assign outSq1=ch0;
 assign outSq2=ch1;
 assign outSaw=ch2;
+assign scan_out=acc[0];
 
 endmodule
 

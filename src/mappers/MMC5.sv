@@ -1,6 +1,14 @@
 // MMC5 Mapper aka "WTF were they thinking?!"
 
 module MMC5(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
+	input  [9:0] state_addr,  // access to the expansion RAM while frozen
+	input  [7:0] state_din,
+	input        state_we,
+	output [7:0] state_dout,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -31,6 +39,7 @@ module MMC5(
 	input [19:0] ppuflags
 );
 
+assign scan_out = last_chr_read;
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? prg_dout : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -100,7 +109,11 @@ wire [8:0] ppu_cycle = ppuflags[10:2];
 wire [8:0] ppu_scanline = ppuflags[19:11];
 
 // Handle IO register writes
-always @(posedge clk) begin
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift)
+		{prg_mode, chr_mode, prg_protect_1, prg_protect_2, extended_ram_mode, mirroring, fill_tile, fill_attr, prg_ram_bank, prg_bank_0, prg_bank_1, prg_bank_2, prg_bank_3, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, chr_bank_6, chr_bank_7, chr_bank_8, chr_bank_9, chr_bank_a, chr_bank_b, upper_chr_bank_bits, chr_last, vsplit_startstop, vsplit_enable, vsplit_side, vsplit_scroll, vsplit_bank, irq_scanline, irq_enable, multiplier_1, multiplier_2, old_ppu_sprite16} <=
+			{scan_in, prg_mode, chr_mode, prg_protect_1, prg_protect_2, extended_ram_mode, mirroring, fill_tile, fill_attr, prg_ram_bank, prg_bank_0, prg_bank_1, prg_bank_2, prg_bank_3, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, chr_bank_6, chr_bank_7, chr_bank_8, chr_bank_9, chr_bank_a, chr_bank_b, upper_chr_bank_bits, chr_last, vsplit_startstop, vsplit_enable, vsplit_side, vsplit_scroll, vsplit_bank, irq_scanline, irq_enable, multiplier_1, multiplier_2, old_ppu_sprite16} >> 1;
+end else begin
 	if (ce) begin
 	if (prg_write && prg_ain[15:10] == 6'b010100) begin // $5000-$53FF
 		//if (prg_ain <= 16'h5113) $write("%X <= %X (%d)\n", prg_ain, prg_din, ppu_scanline);
@@ -164,18 +177,36 @@ always @(posedge clk) begin
 	// Mode 0/1 - Not readable (returns open bus), can only be written while the PPU is rendering (otherwise, 0 is written)
 	// Mode 2 - Readable and writable
 	// Mode 3 - Read-only
-	if (extended_ram_mode != 3) begin
-		if (ppu_ce && !ppu_in_frame && !extended_ram_mode[1] && chr_write && (mirrbits == 2) && chr_ain[13])
-			expansion_ram[chr_ain[9:0]] <= chr_din;
-		else if (ce && prg_write && prg_ain[15:10] == 6'b010111) // $5C00-$5FFF
-			expansion_ram[prg_ain[9:0]] <= (extended_ram_mode[1] || ppu_in_frame) ? prg_din : 8'd0;
-	end
+	// See exram_we below
 
 	if (~enable) begin
 		prg_bank_3 <= 7'h7F;
 		prg_mode <= 3;
 	end
 end
+
+reg exram_we;
+reg [9:0] exram_write_addr;
+reg [7:0] exram_din;
+always @* begin
+	exram_we = 0;
+	exram_write_addr = prg_ain[9:0];
+	exram_din = (extended_ram_mode[1] || ppu_in_frame) ? prg_din : 8'd0;
+	if (scan_en) begin
+		exram_we = state_we;
+		exram_write_addr = state_addr;
+		exram_din = state_din;
+	end else if (extended_ram_mode != 3) begin
+		if (ppu_ce && !ppu_in_frame && !extended_ram_mode[1] && chr_write && (mirrbits == 2) && chr_ain[13]) begin
+			exram_we = 1;
+			exram_write_addr = chr_ain[9:0];
+			exram_din = chr_din;
+		end else if (ce && prg_write && prg_ain[15:10] == 6'b010111) // $5C00-$5FFF
+			exram_we = 1;
+	end
+end
+always @(posedge clk) if (exram_we) expansion_ram[exram_write_addr] <= exram_din;
+assign state_dout = last_read_ram;
 
 // Read from MMC5
 always @* begin
@@ -200,7 +231,11 @@ end
 // Determine IRQ handling
 reg last_scanline;
 wire irq_trig = (irq_scanline != 0 && irq_scanline < 240 && ppu_scanline == {1'b0, irq_scanline});
-always @(posedge clk) if (ce || ppu_ce) begin
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift)
+		{last_scanline, irq_pending} <=
+			{old_ppu_sprite16, last_scanline, irq_pending} >> 1;
+end else if (ce || ppu_ce) begin
 	last_scanline <= ppu_scanline[0];
 
 	if ((ce && prg_read && prg_ain == 16'h5204) || ~ppu_in_frame)
@@ -231,14 +266,22 @@ always @* begin
 	end
 end
 
-always @(posedge clk) if (ppu_ce) begin
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift)
+		{last_in_split_area, cur_tile} <=
+			{irq_pending, last_in_split_area, cur_tile} >> 1;
+end else if (ppu_ce) begin
 	last_in_split_area <= in_split_area;
 	if (ppu_cycle[2:0] == 0 && ppu_cycle < 336)
 		cur_tile <= new_cur_tile;
 end
 
 // Keep track of scroll
-always @(posedge clk) if (ppu_ce) begin
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift)
+		{vscroll} <=
+			{cur_tile[0], vscroll} >> 1;
+end else if (ppu_ce) begin
 	if (ppu_cycle == 319)
 		vscroll <= ppu_scanline[8] ? vsplit_scroll :
 		(vscroll == 239) ? 8'b0 : vscroll + 8'b1;
@@ -303,11 +346,15 @@ end
 // 1 - Use as extended attribute data OR an extra nametable
 // 2 - Use as ordinary RAM
 // 3 - Use as ordinary RAM, write protected
-wire [9:0] exram_read_addr = extended_ram_mode[1] ? prg_ain[9:0] : insplit ? split_addr : chr_ain[9:0];
+wire [9:0] exram_read_addr = scan_en ? state_addr : extended_ram_mode[1] ? prg_ain[9:0] : insplit ? split_addr : chr_ain[9:0];
 
-always @(posedge clk) begin
-	last_read_ram <= expansion_ram[exram_read_addr];
+always @(posedge clk) last_read_ram <= expansion_ram[exram_read_addr];
 
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift)
+		{last_read_exattr, last_read_vram, last_chr_read} <=
+			{vscroll[0], last_read_exattr, last_read_vram, last_chr_read} >> 1;
+end else begin
 	if ((ppu_cycle[2] == 0) && (ppu_cycle[1] == 0) && ppu_in_frame) begin
 		last_read_exattr <= last_read_ram;
 	end
@@ -417,6 +464,10 @@ assign chr_allow = flags[15];
 endmodule
 
 module mmc5_mixed (
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input         clk,
 	input         ce,    // Negedge M2 (aka CPU ce)
 	input         enable,
@@ -440,8 +491,13 @@ wire [15:0] DmaAddr;  // Address DMC wants to read
 reg odd_or_even;
 wire apu_irq;         // TODO: IRQ asserted
 
+wire scan_apu;
+assign scan_out = odd_or_even;
+
 reg phi2;
-always @(posedge clk) begin
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift) odd_or_even <= scan_apu;
+end else begin
 	phi2 <= ce;
 	if (~enable)
 		odd_or_even <= 0;
@@ -449,7 +505,9 @@ always @(posedge clk) begin
 		odd_or_even <= ~odd_or_even;
 end
 
-APU mmc5apu(
+// The sound is not used (see ext_audio in nestang_top.sv), only the length counters at $5015
+APU #(.SCAN_LENGTH_ONLY(1)) mmc5apu(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_apu),
 	.MMC5           (1),
 	.clk            (clk),
 	.ce             (ce),

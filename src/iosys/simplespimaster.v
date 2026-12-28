@@ -55,7 +55,8 @@ always @(posedge clk) begin
         cnt <= 0;
         active <= 0;
     end else begin
-        reg new_request_t = reg_byte_we && ~reg_byte_we_r || reg_word_we && ~reg_word_we_r;
+        reg new_request_t;
+        new_request_t = reg_byte_we && ~reg_byte_we_r || reg_word_we && ~reg_word_we_r;
         if (new_request_t)
             new_request <= 1;
         reg_byte_we_r <= reg_byte_we;

@@ -21,7 +21,7 @@ v0.8, 1/4/2024
 
 v0.8rc, 11/12/2023 - The Tang Primer 25k release
 - This releases supports the new Tang Primer 25k, along with Tang Nano 20k.
-- For primer 25k, set up the memory module, hdmi pmod, dualshock2 pmod and microsd pmod as shown in [here](doc/images/primer25k_setup.jpg).
+- For primer 25k, set up the memory module, hdmi pmod, dualshock2 pmod and microsd pmod.
 - The primer 25k build supports the on-board USB-A port for P1, and the dualshock2 ports for P1 and P2.
 - For developers - the code base has been refactored to support both boards. Use `gw_sh nano20k.tcl` to build for nano 20k, and `gw_sh primer25k.tcl` to build for primer 25k.
 
@@ -31,7 +31,7 @@ v0.7, 9/18/2023 - FAT32 MicroSD
 
 v0.6, 8/20/2023 - USB gamepads
 - This release only supports Tang Nano 20K.
-- USB gamepad support. In addition to playstation 2 controllers, now low-speed USB gamepads can be connected to the board. USB connectors and a bit circuitry is needed. See [usb_gamepad.md](doc/usb_gamepad.md)
+- USB gamepad support. In addition to playstation 2 controllers, now low-speed USB gamepads can be connected to the board. USB connectors and a bit circuitry is needed.
 
 v0.5, 6/4/2023 - The Tang Nano 20k release
 - This release only supports the new Tang Nano 20K board.

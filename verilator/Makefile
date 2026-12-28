@@ -1,46 +1,66 @@
-N=nestang_top
-D=../src
-SRCS=$D/verilator/config.sv $D/verilator/sdram_sim.v $D/apu.v $D/cart.sv $D/compat.v $D/dpram.v \
-	$D/EEPROM_24C0x.sv $D/nestang_top.sv $D/nes.v $D/ppu.v \
-	$D/t65/T65_Pack.v $D/t65/T65_ALU.v $D/t65/T65_MCode.v $D/t65/T65.v \
-	$D/game_loader.v $D/game_data.v \
-	$D/mappers/generic.sv $D/mappers/iir_filter.v $D/mappers/JYCompany.sv $D/mappers/misc.sv \
-	$D/mappers/MMC1.sv $D/mappers/MMC2.sv $D/mappers/MMC3.sv $D/mappers/MMC5.sv $D/mappers/Namco.sv \
-	$D/mappers/Sachen.sv $D/mappers/Sunsoft.sv
+# Verilator simulation of nestang_top as configured in nestang_nano20k_picorv32.gprj. See README.md.
 
-DEPS=
-INCLUDES=-I$D -I$D/tang_nano_20k
-CFLAGS_SDL=$(shell sdl2-config --cflags) -O3
-LIBS_SDL=$(shell sdl2-config --libs)
+VERILATOR ?= $(shell command -v verilator || echo /usr/local/bin/verilator)
+ROOT      := $(abspath ..)
+GPRJ      ?= $(ROOT)/nestang_nano20k_picorv32.gprj
+FIRMWARE  ?= $(ROOT)/firmware/firmware.bin
+SD_DIR    ?= sdcard
+SD_IMG    ?= sd.img
+SD_MB     ?= 64
+ARGS      ?=
+TRACE     ?= 0
 
-.PHONY: build sim verilate clean gtkwave
-	
-build: ./obj_dir/V$N
+OBJ := obj_dir$(if $(filter 1,$(TRACE)),_trace)
+EXE := $(OBJ)/Vnestang_top
 
-verilate: ./obj_dir/V$N.cpp
+# Verilog files enabled in the Gowin project, in project order (iosys and the board file must
+# come before nestang_top.sv because of their macros).
+GPRJ_SRCS := $(shell sed -n 's/.*<File path="\([^"]*\)" type="file.verilog" enable="1".*/\1/p' $(GPRJ))
+# Replaced for simulation: Gowin PLLs and an HDMI packet -> gowin_sim.sv
+SRCS := $(filter-out src/pllr/% src/hdmi2/audio_clock_regeneration_packet.sv,$(GPRJ_SRCS))
+# The board file and T65_Pack.v hold packages, so they go first
+PKGS := $(filter src/boards/%.v src/t65/T65_Pack.v,$(SRCS))
+SRCS := $(addprefix $(ROOT)/,$(PKGS) $(filter-out $(PKGS),$(SRCS)))
 
-./obj_dir/V$N.cpp: sim_main.cpp $(SRCS) $(DEPS)
-	@echo
-	@echo "### VERILATE ####"
-	mkdir -p obj_dir
-	verilator --top-module $N -Wno-WIDTHEXPAND -Wno-CASEOVERLAP --trace-fst -cc -O3 --exe -CFLAGS "$(CFLAGS_SDL)" -LDFLAGS "$(LIBS_SDL)" $(INCLUDES) $(SRCS) sim_main.cpp
+# -UVERILATOR: use the real output parts in hdmi2/serializer.sv, see gowin_sim.sv
+VFLAGS := --cc --exe --build -j 0 --top-module nestang_top --pins-inout-enables --Mdir $(OBJ) \
+	-UVERILATOR -I$(ROOT)/src \
+	-O3 --x-assign fast --x-initial fast --no-assert \
+	-Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN -Wno-TIMESCALEMOD -Wno-UNOPTPUBLIC \
+	-Wwarn-IMPLICITSTATIC -Wwarn-LATCH \
+	$(if $(filter 1,$(TRACE)),--trace-fst) \
+	-CFLAGS "-O3 -march=native -std=c++17 $(shell sdl2-config --cflags)" \
+	-LDFLAGS "$(shell sdl2-config --libs)"
 
-./obj_dir/V$N: verilate
-	@echo
-	@echo "### BUILDING SIM ###"
-	make -C obj_dir -f V$N.mk V$N
-	cp -a $D/roms obj_dir
-	cp -a $D/assets/*.txt obj_dir
+.PHONY: build run sdimage clean
 
-sim: ./obj_dir/V$N
-	@echo
-	@echo "### SIMULATION ###"
-	@cd obj_dir && ./V$N -c 400000000
+build: $(EXE)
 
-trace: ./obj_dir/V$N
-	@echo
-	@echo "### SIMULATION (trace) ###"
-	@cd obj_dir && ./V$N -t -c 10000000 -s 0
+$(EXE): $(SRCS) $(GPRJ) gowin_sim.sv public.vlt sim_main.cpp models.h state_test.h Makefile
+	$(VERILATOR) $(VFLAGS) public.vlt gowin_sim.sv $(SRCS) sim_main.cpp
+	@touch $@
+
+# FAT32 SD card image with everything in $(SD_DIR)
+sdimage:
+	@ls $(SD_DIR)/* > /dev/null 2>&1 || { [ "$(SD_DIR)" = sdcard ] || { echo "No files in $(SD_DIR)"; exit 1; }; \
+	    echo "No games in sdcard/, so the free puzzle nes15 goes there"; mkdir -p sdcard && xxd -r -p $(ROOT)/src/roms/nes15.hex > sdcard/nes15.nes; }
+	rm -f $(SD_IMG).tmp
+	truncate -s $(SD_MB)M $(SD_IMG).tmp
+	mformat -i $(SD_IMG).tmp -F -v NESTANG ::
+	mcopy -i $(SD_IMG).tmp -s $(SD_DIR)/* ::
+	mv $(SD_IMG).tmp $(SD_IMG)
+	mdir -i $(SD_IMG) ::
+
+# Only if there is none. After a change in ../firmware, run make there
+$(ROOT)/firmware/firmware.bin:
+	$(MAKE) -C $(ROOT)/firmware
+
+$(SD_IMG):
+	$(MAKE) sdimage
+
+# nes2hdmi.sv reads background.txt from the current directory, so run in src/assets
+run: $(EXE) $(SD_IMG) $(FIRMWARE)
+	cd $(ROOT)/src/assets && $(abspath $(EXE)) --firmware $(abspath $(FIRMWARE)) --sd $(abspath $(SD_IMG)) $(ARGS)
 
 clean:
-	rm -rf obj_dir
+	rm -rf obj_dir obj_dir_*

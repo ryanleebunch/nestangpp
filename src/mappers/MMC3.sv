@@ -2,6 +2,10 @@
 
 // iNES mapper 64 and 158 - Tengen's version of MMC3
 module Rambo1(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -25,6 +29,7 @@ module Rambo1(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = irq;
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? prg_dout : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -71,7 +76,11 @@ reg old_a12_edge;
 reg [1:0] a12_ctr;
 wire a12_edge = (chr_ain[12] && a12_ctr == 0) || old_a12_edge;
 
-always @(posedge clk) begin
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift)
+		{old_a12_edge, a12_ctr} <=
+			{scan_in, old_a12_edge, a12_ctr} >> 1;
+end else begin
 	old_a12_edge <= a12_edge && !ce;
 	a12_ctr <= chr_ain[12] ? 2'b11 : (a12_ctr != 0 && ce) ? a12_ctr - 2'b01 : a12_ctr;
 end
@@ -93,6 +102,10 @@ if (~enable) begin
 	next_irq_cycle_mode <= 0;
 	cycle_counter <= 0;
 	irq <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{bank_select, prg_rom_bank_mode, chr_K, chr_a12_invert, mirroring, irq_enable, irq_reload, irq_latch, counter, irq_delay, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, chr_bank_8, chr_bank_9, prg_bank_0, prg_bank_1, prg_bank_2, irq_cycle_mode, next_irq_cycle_mode, cycle_counter, irq} <=
+			{a12_ctr[0], bank_select, prg_rom_bank_mode, chr_K, chr_a12_invert, mirroring, irq_enable, irq_reload, irq_latch, counter, irq_delay, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, chr_bank_8, chr_bank_9, prg_bank_0, prg_bank_1, prg_bank_2, irq_cycle_mode, next_irq_cycle_mode, cycle_counter, irq} >> 1;
 end else if (ce) begin
 	// Process these before writes so irq_reload and cycle_counter register writes take precedence.
 	cycle_counter <= cycle_counter + 1'd1;
@@ -191,8 +204,12 @@ assign vram_a10 = mapper158 ? chrsel[7] :  // Mapper 158 controls mirroring by s
 assign vram_ce = chr_ain[13];
 endmodule
 
-// This mapper also handles mapper 33,47,48,74,76,80,82,88,95,118,119,154,191,192,194,195,206 and 207.
+// This mapper also handles mapper 33,47,48,74,76,80,82,88,95,118,119,154,191,192,194,195,205,206 and 207.
 module MMC3 (
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -259,6 +276,7 @@ wire TQROM =     (flags[7:0] == 119); 	// TQROM maps 8kB CHR RAM
 wire TxSROM =    (flags[7:0] == 118); 	// Connects CHR A17 to CIRAM A10
 wire mapper47 =  (flags[7:0] == 47);		// Mapper 47 is a multicart that has 128k for each game. It has no RAM.
 wire mapper37 =  (flags[7:0] == 37);    // European Triple Cart (Super Mario, Tetris, Nintendo World Cup)
+wire mapper205 = (flags[7:0] == 205);   // Multicart with four blocks, selected like mapper 37
 wire DxROM =     (flags[7:0] == 206);
 wire mapper112 = (flags[7:0] == 112);   // Ntdec
 wire mapper48 =  (flags[7:0] == 48);    // Taito's TC0690
@@ -279,6 +297,9 @@ wire MMC6 = ((flags[7:0] == 4) && (flags[24:21] == 1)); // mapper 4, submapper 1
 wire acclaim = ((flags[7:0] == 4) && (flags[24:21] == 3)); // Acclaim mapper
 
 wire four_screen_mirroring = flags[16];// | DxROM; // not all DxROM are 4-screen
+// The mappers that need the last registers have a longer chain, see scan_bits in cart.sv
+assign scan_out = MMC6 ? ram6_protect : (mapper47 || mapper37 || mapper205) ? mapper37_multicart[0] : last_a12;
+
 reg mapper47_multicart;
 reg [2:0] mapper37_multicart;
 wire [7:0] new_counter = (counter == 0 || irq_reload) ? irq_latch : counter - 1'd1;
@@ -308,6 +329,10 @@ if (~enable) begin
 	a12_ctr <= 0;
 	last_a12 <= 0;
 	mapper37_multicart <= 3'b000;
+end else if (scan_en) begin
+	if (scan_shift)
+		{irq_reg, bank_select, prg_rom_bank_mode, chr_a12_invert, mirroring, irq_enable, irq_reload, irq_latch, counter, ram_enable, ram_protect, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, prg_bank_0, prg_bank_1, prg_bank_2, a12_ctr, last_a12, mapper47_multicart, mapper37_multicart, ram6_enabled, ram6_enable, ram6_protect} <=
+			{scan_in, irq_reg, bank_select, prg_rom_bank_mode, chr_a12_invert, mirroring, irq_enable, irq_reload, irq_latch, counter, ram_enable, ram_protect, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, prg_bank_0, prg_bank_1, prg_bank_2, a12_ctr, last_a12, mapper47_multicart, mapper37_multicart, ram6_enabled, ram6_enable, ram6_protect} >> 1;
 end else if (ce) begin
 	irq_reg[4:1] <= irq_reg[3:0]; // 4 cycle delay
 	if (!regs_7e && prg_write && prg_ain[15]) begin
@@ -415,6 +440,11 @@ end else if (ce) begin
 	if (prg_write && prg_is_ram)
 		mapper37_multicart <= prg_din[2:0];
 
+	// For Mapper 205
+	// $6000-7FFF:  [.... ..BB]  Block select. Does not depend on the RAM enable bits
+	if (mapper205 && prg_write && prg_ain[15:13] == 3'b011)
+		mapper37_multicart <= {1'b0, prg_din[1:0]};
+
 	// Trigger IRQ counter on rising edge of chr_ain[12]
 	// All MMC3A's and non-Sharp MMC3B's will generate only a single IRQ when $C000 is $00.
 	// This is because this version of the MMC3 generates IRQs when the scanline counter is decremented to 0.
@@ -466,6 +496,8 @@ always @* begin
 		else if (mapper37_multicart[2] == 1'b0)
 			prgsel[3] = 1'b0;
 	end
+	// mapper205: blocks 0 and 1 are 256k, 2 and 3 are 128k
+	if (mapper205) prgsel[5:4] = {mapper37_multicart[1], (prgsel[4] & ~mapper37_multicart[1]) | mapper37_multicart[0]};
 end
 
 // The CHR bank to load. Each increment here is 1kb. So valid values are 0..255.
@@ -483,6 +515,7 @@ always @* begin
 		// mapper47 is limited to 128k CHR, the top bit is controlled by mapper47_multicart instead.
 		if (mapper47) chrsel[7] = mapper47_multicart;
 		if (mapper37) chrsel[7] = mapper37_multicart[2];
+		if (mapper205) chrsel[8:7] = {mapper37_multicart[1], (chrsel[7] & ~mapper37_multicart[1]) | mapper37_multicart[0]};
 		if ((mapper88) || (mapper154)) chrsel[6] = chr_ain[12];
 	end else begin
 		case(chr_ain[12:11])
@@ -496,7 +529,8 @@ end
 
 wire [21:0] prg_aout_tmp = {3'b00_0,  prgsel, prg_ain[12:0]};
 
-wire ram_enable_a = !MMC6 ? (ram_enable[prg_ain[12:11]])
+// mapper 112 has RAM that is always on. The reset value of ram_enable cannot do that: mapper112 is still 0 at that time
+wire ram_enable_a = !MMC6 ? (ram_enable[prg_ain[12:11]] | mapper112)
 						:   (ram6_enabled && ram6_enable && prg_ain[12] == 1'b1 && prg_ain[9] == 1'b0)
 						 || (ram6_enabled && ram_enable[3] && prg_ain[12] == 1'b1 && prg_ain[9] == 1'b1);
 
@@ -516,9 +550,9 @@ assign {chr_allow, chr_aout} =
 
 assign prg_is_ram = (prg_ain[15:13] == 3'b011) && ((prg_ain[12:8] == 5'b1_1111) | ~internal_128) //(>= 'h6000 && < 'h8000) && (==7Fxx or external_ram)
 					&& ram_enable_a && !(ram_protect_a && prg_write);
-assign prg_allow = prg_ain[15] && !prg_write || prg_is_ram && !mapper47;
+assign prg_allow = prg_ain[15] && !prg_write || prg_is_ram && !mapper47 && !mapper205;
 wire [21:0] prg_ram = {9'b11_1100_000, internal_128 ? 6'b000000 : MMC6 ? {3'b000, prg_ain[9:7]} : prg_ain[12:7], prg_ain[6:0]};
-assign prg_aout = prg_is_ram  && !mapper47 && !DxROM && !mapper95 && !mapper88 ? prg_ram : prg_aout_tmp;
+assign prg_aout = prg_is_ram  && !mapper47 && !mapper205 && !DxROM && !mapper95 && !mapper88 ? prg_ram : prg_aout_tmp;
 assign vram_a10 = TxSROM ? chrsel[7] :              // TxSROM do not support mirroring
 					mapper95 ? chrsel[5] :          // mapper95 does not support mirroring
 					mapper154 ? mirroring :         // mapper154 does not support mirroring

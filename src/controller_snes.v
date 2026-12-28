@@ -68,7 +68,7 @@ reg joy_clk_reg = 1;
 assign joy_clk = joy_clk_reg;
 
 reg [2:0] state;
-reg [$clog2(FREQ/1000*16)-1:0] cnt;           // max 16 ms
+reg [$clog2(FREQ/1000)-1:0] cnt;              // max 1 ms
 reg [3:0] bits;
 reg [15:0] buttons_buf;
 
@@ -124,8 +124,8 @@ always @(posedge clk) begin
             end
         end        
 
-        WAIT:               // wait 16ms, then start again
-            if (cnt == FREQ / 1000 * 16 - 1) begin
+        WAIT:               // wait 1 ms, then start again, so that the buttons are at most 1.4 ms old
+            if (cnt == FREQ / 1000 - 1) begin
                 cnt <= 0;
                 state <= 0;
             end

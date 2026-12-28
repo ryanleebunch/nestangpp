@@ -1,5 +1,9 @@
 // 69 - Sunsoft FME-7
 module Mapper69(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -23,6 +27,7 @@ module Mapper69(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = irq;
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -74,6 +79,10 @@ if (~enable) begin
 	ram_enable <= 0;
 	ram_select <= 0;
 	irq <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{chr_bank[0], chr_bank[1], chr_bank[2], chr_bank[3], chr_bank[4], chr_bank[5], chr_bank[6], chr_bank[7], prg_bank[0], prg_bank[1], prg_bank[2], prg_bank[3], mirroring, irq_countdown, irq_trigger, irq_counter, addr, ram_enable, ram_select, irq} <=
+			{scan_in, chr_bank[0], chr_bank[1], chr_bank[2], chr_bank[3], chr_bank[4], chr_bank[5], chr_bank[6], chr_bank[7], prg_bank[0], prg_bank[1], prg_bank[2], prg_bank[3], mirroring, irq_countdown, irq_trigger, irq_counter, addr, ram_enable, ram_select, irq} >> 1;
 end else if (ce) begin
 	irq_counter <= new_irq_counter[15:0];
 	if (irq_trigger && new_irq_counter[16]) irq <= 1;
@@ -87,7 +96,10 @@ end else if (ce) begin
 					0,1,2,3,4,5,6,7: chr_bank[addr[2:0]] <= prg_din;
 					8,9,10,11:       prg_bank[addr[1:0]] <= prg_din[4:0];
 					12:              mirroring <= prg_din[1:0];
-					13:              {irq_countdown, irq_trigger} <= {prg_din[7], prg_din[0]};
+					13:              begin
+						{irq_countdown, irq_trigger} <= {prg_din[7], prg_din[0]};
+						irq <= 0;       // every write acknowledges the interrupt
+					end
 					14:              irq_counter[7:0] <= prg_din;
 					15:              irq_counter[15:8] <= prg_din;
 				endcase
@@ -467,6 +479,10 @@ endmodule
 
 // #68 - Sunsoft-4 - Game After Burner, and some japanese games. MAX: 128kB PRG, 256kB CHR
 module Mapper68(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -490,6 +506,7 @@ module Mapper68(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = mirroring[0];
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -527,6 +544,10 @@ if (~enable) begin
 	ram_enable <= 0;
 	use_chr_rom <= 0;
 	mirroring <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, nametable_0, nametable_1, prg_bank, ram_enable, use_chr_rom, mirroring} <=
+			{scan_in, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, nametable_0, nametable_1, prg_bank, ram_enable, use_chr_rom, mirroring} >> 1;
 end else if (ce) begin
 	if (prg_ain[15] && prg_write) begin
 		case(prg_ain[14:12])

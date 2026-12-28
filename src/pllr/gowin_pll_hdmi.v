@@ -6,16 +6,16 @@
 //Device: GW1NR-9C
 //Created Time: Fri Nov 12 14:05:41 2021
 
-// 27Mhz in, 371.25Mhz out
-module gowin_pll_hdmi (clkout, lock, clkin);
+// 27Mhz in, 371.25Mhz out. clkoutd3 is 123.75Mhz, for the NES PLL
+module gowin_pll_hdmi (clkout, clkoutd3, lock, clkin);
 
 output clkout;
+output clkoutd3;
 output lock;
 input clkin;
 
 wire clkoutp_o;
 wire clkoutd_o;
-wire clkoutd3_o;
 wire gw_gnd;
 
 assign gw_gnd = 1'b0;
@@ -25,7 +25,7 @@ rPLL rpll_inst (
     .LOCK(lock),
     .CLKOUTP(clkoutp_o),
     .CLKOUTD(clkoutd_o),
-    .CLKOUTD3(clkoutd3_o),
+    .CLKOUTD3(clkoutd3),
     .RESET(gw_gnd),
     .RESET_P(gw_gnd),
     .CLKIN(clkin),

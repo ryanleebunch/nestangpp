@@ -7,12 +7,15 @@
 //Device Version: C
 //Created Time: Fri Apr  5 10:42:16 2024
 
-module gowin_pll_nes (clkout, clkoutp, clkoutd3, clkin);
+// 123.75 MHz from the HDMI PLL * 13 / 25 = fclk 64.35 MHz, / 3 = clk 21.45 MHz. A real NES has 21.477 MHz.
+// 27 MHz cannot give a value this close directly, and in this way the NES and HDMI clocks have a fixed ratio of 13:45.
+module gowin_pll_nes (clkout, clkoutp, clkoutd3, clkin, reset);
 
 output clkout;
 output clkoutp;
 output clkoutd3;
 input clkin;
+input reset;
 
 wire lock_o;
 wire clkoutd_o;
@@ -28,7 +31,7 @@ rPLL rpll_inst (
     .CLKOUTP(clkoutp),
     .CLKOUTD(clkoutd_o),
     .CLKOUTD3(clkoutd3),
-    .RESET(gw_gnd),
+    .RESET(reset),
     .RESET_P(gw_gnd),
     .CLKIN(clkin),
     .CLKFB(gw_gnd),
@@ -40,11 +43,11 @@ rPLL rpll_inst (
     .FDLY({gw_vcc,gw_vcc,gw_vcc,gw_vcc})
 );
 
-defparam rpll_inst.FCLKIN = "27";
+defparam rpll_inst.FCLKIN = "123.75";
 defparam rpll_inst.DYN_IDIV_SEL = "false";
-defparam rpll_inst.IDIV_SEL = 4;
+defparam rpll_inst.IDIV_SEL = 24;
 defparam rpll_inst.DYN_FBDIV_SEL = "false";
-defparam rpll_inst.FBDIV_SEL = 11;
+defparam rpll_inst.FBDIV_SEL = 12;
 defparam rpll_inst.DYN_ODIV_SEL = "false";
 defparam rpll_inst.ODIV_SEL = 8;
 defparam rpll_inst.PSDA_SEL = "1010";

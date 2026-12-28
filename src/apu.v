@@ -2,6 +2,10 @@
 // This code is GPLv3.
 
 module LenCounterUnit (
+    input  logic       scan_en,          // freeze, see savestate.sv
+    input  logic       scan_shift,       // shift the scan chain by one bit
+    input  logic       scan_in,
+    output logic       scan_out,
     input  logic       clk,
     input  logic       reset,
     input  logic       cold_reset,
@@ -17,12 +21,17 @@ module LenCounterUnit (
     output logic       lc_on
 );
 
+    assign scan_out = lc_on;
+
     always_ff @(posedge clk) begin : lenunit
         logic [7:0] len_counter_int;
         logic halt, halt_next;
         logic [7:0] len_counter_next;
         logic lc_on_1;
         logic clear_next;
+        if (scan_en) begin
+            if (scan_shift) {halt, len_counter_int, len_counter_next, lc_on_1, clear_next, lc_on} <= {scan_in, halt, len_counter_int, len_counter_next, lc_on_1, clear_next, lc_on} >> 1;
+        end else begin
 
         if (aclk1_d)
             if (~enabled)
@@ -58,11 +67,16 @@ module LenCounterUnit (
             len_counter_int <= 0;
             len_counter_next <= 0;
         end
+        end     // scan_en
     end
 
 endmodule
 
 module EnvelopeUnit (
+    input  logic       scan_en,          // freeze, see savestate.sv
+    input  logic       scan_shift,       // shift the scan chain by one bit
+    input  logic       scan_in,
+    output logic       scan_out,
     input  logic       clk,
     input  logic       reset,
     input  logic       env_clk,
@@ -77,11 +91,16 @@ module EnvelopeUnit (
 
     assign envelope = env_disabled ? env_vol : env_count;
 
+    assign scan_out = env_count[0];
+
     always_ff @(posedge clk) begin : envunit
         logic [3:0] env_div;
         logic env_reload;
         logic env_loop;
         logic env_reset;
+        if (scan_en) begin
+            if (scan_shift) {env_div, env_reload, env_loop, env_disabled, env_vol, env_count} <= {scan_in, env_div, env_reload, env_loop, env_disabled, env_vol, env_count} >> 1;
+        end else begin
 
         if (env_clk) begin
             if (~env_reload) begin
@@ -110,11 +129,18 @@ module EnvelopeUnit (
             env_count <= 0;
             env_reload <= 0;
         end
+        end     // scan_en
     end
 
 endmodule
 
-module SquareChan (
+module SquareChan #(
+    parameter SCAN_LENGTH_ONLY = 0       // only the length counter is in the scan chain
+) (
+    input  logic       scan_en,          // freeze, see savestate.sv
+    input  logic       scan_shift,       // shift the scan chain by one bit
+    input  logic       scan_in,
+    output logic       scan_out,
     input  logic       MMC5,
     input  logic       clk,
     input  logic       ce,
@@ -156,6 +182,11 @@ module SquareChan (
     logic lc;
     logic DutyEnabledUsed;
     logic DutyEnabled;
+    logic [1:0] scan;
+
+    assign scan_out = SCAN_LENGTH_ONLY ? scan[0] : SeqPos[0];
+    logic scan_shift_rest;
+    assign scan_shift_rest = scan_shift & ~SCAN_LENGTH_ONLY;
 
     assign DutyEnabledUsed = MMC5 ^ DutyEnabled;
     assign ShiftedPeriod = (Period >> SweepShift);
@@ -168,6 +199,7 @@ module SquareChan (
     assign Sample = (~lc | ~ValidFreq | ~DutyEnabledUsed) ? 4'd0 : Envelope;
 
     LenCounterUnit LenSq (
+        .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan[0]),
         .clk            (clk),
         .reset          (reset),
         .cold_reset     (cold_reset),
@@ -184,6 +216,7 @@ module SquareChan (
     );
 
     EnvelopeUnit EnvSq (
+        .scan_en(scan_en), .scan_shift(scan_shift_rest), .scan_in(scan[0]), .scan_out(scan[1]),
         .clk            (clk),
         .reset          (reset),
         .env_clk        (Env_Clock),
@@ -204,6 +237,9 @@ module SquareChan (
     end
 
     always_ff @(posedge clk) begin : sqblock
+        if (scan_en) begin
+            if (scan_shift_rest) {Duty, SweepEnable, SweepNegate, SweepReset, SweepPeriod, SweepDivider, SweepShift, Period, TimerCtr, SeqPos} <= {scan[1], Duty, SweepEnable, SweepNegate, SweepReset, SweepPeriod, SweepDivider, SweepShift, Period, TimerCtr, SeqPos} >> 1;
+        end else begin
         // Unusual to APU design, the square timers are clocked overlapping two phi2. This
         // means that writes can impact this operation as they happen, however because of the way
         // the results are presented, we can simply delay it rather than adding complexity for
@@ -259,11 +295,16 @@ module SquareChan (
             TimerCtr <= 0;
             SeqPos <= 0;
         end
+        end     // scan_en
     end
 
 endmodule
 
 module TriangleChan (
+    input  logic       scan_en,          // freeze, see savestate.sv
+    input  logic       scan_shift,       // shift the scan chain by one bit
+    input  logic       scan_in,
+    output logic       scan_out,
     input  logic       clk,
     input  logic       phi1,
     input  logic       aclk1,
@@ -291,6 +332,9 @@ module TriangleChan (
     logic LenCtrZero;
     logic subunit_write;
     logic [3:0] sample_latch;
+    logic scan;
+
+    assign scan_out = sample_latch[0];
 
     assign LinCtrZero = ~|LinCtr;
     assign IsNonZero = lc;
@@ -299,6 +343,7 @@ module TriangleChan (
     assign Sample = (applied_period > 1 || allow_us) ? (SeqPos[3:0] ^ {4{~SeqPos[4]}}) : sample_latch;
 
     LenCounterUnit LenTri (
+        .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan),
         .clk            (clk),
         .reset          (reset),
         .cold_reset     (cold_reset),
@@ -315,6 +360,9 @@ module TriangleChan (
     );
 
     always_ff @(posedge clk) begin
+        if (scan_en) begin
+            if (scan_shift) {Period, applied_period, TimerCtr, SeqPos, LinCtrPeriod, LinCtrPeriod_1, LinCtr, LinCtrl, line_reload, sample_latch} <= {scan, Period, applied_period, TimerCtr, SeqPos, LinCtrPeriod, LinCtrPeriod_1, LinCtr, LinCtrl, line_reload, sample_latch} >> 1;
+        end else begin
         if (phi1) begin
             if (TimerCtr == 0) begin
                 TimerCtr <= Period;
@@ -368,11 +416,16 @@ module TriangleChan (
         end
 
         if (applied_period > 1) sample_latch <= Sample;
+        end     // scan_en
     end
 
 endmodule
 
 module NoiseChan (
+    input  logic       scan_en,          // freeze, see savestate.sv
+    input  logic       scan_shift,       // shift the scan chain by one bit
+    input  logic       scan_in,
+    output logic       scan_out,
     input  logic       clk,
     input  logic       ce,
     input  logic       aclk1,
@@ -405,6 +458,7 @@ module NoiseChan (
     assign Sample = (~lc || Shift[14]) ? 4'd0 : Envelope;
 
     LenCounterUnit LenNoi (
+        .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan[0]),
         .clk            (clk),
         .reset          (reset),
         .cold_reset     (cold_reset),
@@ -421,6 +475,7 @@ module NoiseChan (
     );
 
     EnvelopeUnit EnvNoi (
+        .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan[0]), .scan_out(scan[1]),
         .clk            (clk),
         .reset          (reset),
         .env_clk        (Env_Clock),
@@ -449,7 +504,14 @@ module NoiseChan (
 
     logic [10:0] noise_timer;
     logic noise_clock;
+    logic [1:0] scan;
+
+    assign scan_out = noise_clock;
+
     always_ff @(posedge clk) begin
+        if (scan_en) begin
+            if (scan_shift) {ShortMode, Shift, Period, noise_timer, noise_clock} <= {scan[1], ShortMode, Shift, Period, noise_timer, noise_clock} >> 1;
+        end else begin
         if (aclk1_d) begin
             noise_timer <= {noise_timer[9:0], (noise_timer[10] ^ noise_timer[8]) | ~|noise_timer};
 
@@ -479,10 +541,15 @@ module NoiseChan (
 
         if (cold_reset)
             noise_timer <= 0;
+        end     // scan_en
     end
 endmodule
 
 module DmcChan (
+    input  logic       scan_en,          // freeze, see savestate.sv
+    input  logic       scan_shift,       // shift the scan chain by one bit
+    input  logic       scan_in,
+    output logic       scan_out,
     input  logic        MMC5,
     input  logic        clk,
     input  logic        aclk1,
@@ -534,12 +601,23 @@ module DmcChan (
     };
 
     assign Sample = dmc_volume_next[6:0];
-    assign dma_req = ~have_buffer & enable & enable_3;
+    // enable_3 follows enable after 2 or 3 CPU cycles, also when it goes to 0. A request in that time is
+    // cancelled after it already stopped the CPU for a cycle or more, like in the real chip.
+    assign dma_req = ~have_buffer & enable_3;
     logic dmc_clock;
 
 
     logic reload_next;
+    assign scan_out = dmc_clock;
+
     always_ff @(posedge clk) begin
+        if (scan_en) begin
+            if (scan_shift) {irq_enable, loop, frequency, sample_address, sample_length, bytes_remaining, sample_buffer, dmc_lsfr,
+                dmc_volume[6:0], dmc_volume_next[6:0], dmc_silence, have_buffer, sample_shift, dmc_bits, enable, enable_1,
+                enable_2, enable_3, dma_address[14:0], irq, dmc_clock} <= {scan_in, irq_enable, loop, frequency, sample_address, sample_length, bytes_remaining, sample_buffer, dmc_lsfr,
+                dmc_volume[6:0], dmc_volume_next[6:0], dmc_silence, have_buffer, sample_shift, dmc_bits, enable, enable_1,
+                enable_2, enable_3, dma_address[14:0], irq, dmc_clock} >> 1;
+        end else begin
         dma_address[15] <= 1;
         if (write) begin
             case (ain)
@@ -610,7 +688,7 @@ module DmcChan (
                 else begin
                     dma_address[14:0] <= {1'b1, sample_address[7:0], 6'h0};
                     bytes_remaining <= {sample_length, 4'h0};
-                    enable <= loop;
+                    enable <= loop & enable;    // stays off if $4015 has just turned it off
                     if (~loop & irq_enable)
                         irq <= 1;
                 end
@@ -658,13 +736,19 @@ module DmcChan (
             sample_length <= 0;
         end
 
+        end     // scan_en
     end
 
 endmodule
 
 module FrameCtr (
+    input  logic       scan_en,          // freeze, see savestate.sv
+    input  logic       scan_shift,       // shift the scan chain by one bit
+    input  logic       scan_in,
+    output logic       scan_out,
     input  logic clk,
     input  logic aclk1,
+    input  logic aclk1_d,
     input  logic aclk2,
     input  logic reset,
     input  logic cold_reset,
@@ -712,12 +796,17 @@ module FrameCtr (
     logic FrameSeqMode;
 
     assign frame_int_disabled = DisableFrameInterrupt; // | (write && addr == 5'h17 && din[6]);
-    assign irq = FrameInterrupt && ~DisableFrameInterrupt;
+    // Reading $4015 clears the flag at the end of the next put cycle (odd_or_even = 1), but the interrupt ends at once.
+    // Not in the scan chain, they are only set for a cycle or two.
+    logic clear_irq, set_irq_late;
+    assign irq = FrameInterrupt && ~DisableFrameInterrupt && (~clear_irq || set_irq);
     assign irq_flag = frame_interrupt_buffer;
 
     // This is implemented from the original LSFR frame counter logic taken from the 2A03 netlists. The
     // PAL LFSR numbers are educated guesses based on existing observed cycle numbers, but they may not
     // be perfectly correct.
+
+    assign scan_out = frame[0];
 
     logic seq_mode;
     assign seq_mode = aclk1 ? FrameSeqMode : FrameSeqMode_2;
@@ -735,6 +824,12 @@ module FrameCtr (
     assign frame_quarter = (frm_a | frm_b | frm_c | frm_d | frm_e | (w4017_2 & seq_mode));
 
     always_ff @(posedge clk) begin : apu_block
+        if (scan_en) begin
+            if (scan_shift) {FrameInterrupt, frame_interrupt_buffer, FrameSeqMode_2, FrameSeqMode, DisableFrameInterrupt, frame_reset_2,
+                w4017_1, w4017_2, frame} <= {scan_in, FrameInterrupt, frame_interrupt_buffer, FrameSeqMode_2, FrameSeqMode, DisableFrameInterrupt, frame_reset_2,
+                w4017_1, w4017_2, frame} >> 1;
+            if (scan_shift) {clear_irq, set_irq_late} <= 0;
+        end else begin
 
         if (aclk1) begin
             frame <= frame_reset_2 ? 15'h7FFF : {frame[13:0], ((frame[14] ^ frame[13]) | ~|frame)};
@@ -747,26 +842,34 @@ module FrameCtr (
         if (aclk2 & frame_reset)
             frame_reset_2 <= 1;
 
-        // Continously update the Frame IRQ state and read buffer
-        if (set_irq & ~frame_int_disabled) begin
-            FrameInterrupt <= 1;
-            frame_interrupt_buffer <= 1;
-        end else if (addr == 2'h1 && read)
-            FrameInterrupt <= 0;
-        else
-            frame_interrupt_buffer <= FrameInterrupt;
+        // The flag is set for 3 CPU cycles: the 2 of set_irq even if the interrupt is disabled, and set_irq_late
+        frame_interrupt_buffer <= FrameInterrupt;
+        if (addr == 2'h1 && read)
+            clear_irq <= 1;
+        if (aclk1) begin
+            set_irq_late <= set_irq;
+            clear_irq <= 0;
+        end
+        if (aclk1_d)
+            set_irq_late <= 0;
 
-        if (frame_int_disabled)
+        if (set_irq)
+            FrameInterrupt <= 1;
+        else if (set_irq_late)
+            FrameInterrupt <= ~frame_int_disabled;
+        else if (aclk1 && (clear_irq || addr == 2'h1 && read))
             FrameInterrupt <= 0;
 
         if (write_ce && addr == 3 && ~MMC5) begin  // Register $4017
             FrameSeqMode <= din[7];
             DisableFrameInterrupt <= din[6];
+            if (din[6]) FrameInterrupt <= 0;
             w4017_1 <= 1;
         end
 
         if (reset) begin
             FrameInterrupt <= 0;
+            {clear_irq, set_irq_late} <= 0;
             frame_interrupt_buffer <= 0;
             w4017_1 <= 0;
             w4017_2 <= 0;
@@ -774,11 +877,18 @@ module FrameCtr (
             if (cold_reset) FrameSeqMode <= 0; // Don't reset this on warm reset
             frame <= 15'h7FFF;
         end
+        end     // scan_en
     end
 
 endmodule
 
-module APU (
+module APU #(
+    parameter SCAN_LENGTH_ONLY = 0       // for MMC5: only the length counters and frame counter are in the scan chain
+) (
+    input  logic       scan_en,          // freeze, see savestate.sv
+    input  logic       scan_shift,       // shift the scan chain by one bit
+    input  logic       scan_in,
+    output logic       scan_out,
     input  logic        MMC5,
     input  logic        clk,
     input  logic        PHI2,
@@ -844,6 +954,9 @@ module APU (
     logic DmcIrq;
     logic IsDmcActive;
 
+    logic [4:0] scan;
+    logic scan_shift_rest;
+    assign scan_shift_rest = scan_shift & ~SCAN_LENGTH_ONLY;
     logic irq_flag;
     logic frame_irq;
 
@@ -863,6 +976,9 @@ module APU (
     assign Enabled = aclk1 ? enabled_buffer : enabled_buffer_1;
 
     always_ff @(posedge clk) begin
+        if (scan_en) begin
+            if (scan_shift) {enabled_buffer, enabled_buffer_1} <= {scan_in, enabled_buffer, enabled_buffer_1} >> 1;
+        end else begin
         phi2_old <= PHI2;
 
         if (aclk1) begin
@@ -877,6 +993,7 @@ module APU (
             enabled_buffer <= 0;
             enabled_buffer_1 <= 0;
         end
+        end     // scan_en
     end
 
     logic frame_quarter, frame_half;
@@ -890,7 +1007,8 @@ module APU (
     assign IRQ = frame_irq || DmcIrq;
 
     // Generate each channel
-    SquareChan Squ1 (
+    SquareChan #(.SCAN_LENGTH_ONLY(SCAN_LENGTH_ONLY)) Squ1 (
+        .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(enabled_buffer_1[0]), .scan_out(scan[0]),
         .MMC5         (MMC5),
         .clk          (clk),
         .ce           (ce),
@@ -912,7 +1030,8 @@ module APU (
         .IsNonZero    (Sq1NonZero)
     );
 
-    SquareChan Squ2 (
+    SquareChan #(.SCAN_LENGTH_ONLY(SCAN_LENGTH_ONLY)) Squ2 (
+        .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan[0]), .scan_out(scan[1]),
         .MMC5         (MMC5),
         .clk          (clk),
         .ce           (ce),
@@ -935,6 +1054,7 @@ module APU (
     );
 
     TriangleChan Tri (
+        .scan_en(scan_en), .scan_shift(scan_shift_rest), .scan_in(scan[1]), .scan_out(scan[2]),
         .clk          (clk),
         .phi1         (phi1),
         .aclk1        (aclk1),
@@ -954,6 +1074,7 @@ module APU (
     );
 
     NoiseChan Noi (
+        .scan_en(scan_en), .scan_shift(scan_shift_rest), .scan_in(scan[2]), .scan_out(scan[3]),
         .clk          (clk),
         .ce           (ce),
         .aclk1        (aclk1),
@@ -973,6 +1094,7 @@ module APU (
     );
 
     DmcChan Dmc (
+        .scan_en(scan_en), .scan_shift(scan_shift_rest), .scan_in(scan[3]), .scan_out(scan[4]),
         .MMC5        (MMC5),
         .clk         (clk),
         .aclk1       (aclk1),
@@ -1002,8 +1124,10 @@ module APU (
     );
 
     FrameCtr frame_counter (
+        .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(SCAN_LENGTH_ONLY ? scan[1] : scan[4]), .scan_out(scan_out),
         .clk          (clk),
         .aclk1        (aclk1),
+        .aclk1_d      (aclk1_delayed),
         .aclk2        (aclk2),
         .reset        (reset),
         .cold_reset   (cold_reset),

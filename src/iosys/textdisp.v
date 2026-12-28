@@ -10,6 +10,7 @@ module textdisp(
     input      [7:0]  y,                // 0 - 223
     output reg [14:0] color,            // pixel color, NOTE: 2-cycle latency
                                         // we need 1 cycle to fetch character and 1 cycle to fetch font byte
+    output reg        clear,            // 1: nothing here but a space or the logo. Same timing as color
 
     // PicoRV32 I/O interface. Every write updates one character
     // [23:16]: x, [15:8]: y, [7-0]: character to print
@@ -23,8 +24,8 @@ localparam [14:0] COLOR_TEXT    = 15'b10000_11111_11111;    // yellow
 localparam [14:0] COLOR_CURSOR  = 15'b10000_11000_11111;    // orange
 parameter [14:0] COLOR_LOGO    = 15'b00000_10101_00000;    // green
 
-// 72x14 pixels 1bpp logo
-localparam LOGO_X = 128-36;
+// 80x12 pixels 1bpp logo
+localparam LOGO_X = 128-40;
 localparam LOGO_Y = 201;
 
 //
@@ -46,7 +47,7 @@ wire [6:0] text_char = reg_char_di[6:0];
 // Char buffer, font and logo rom backed by Dual-port BRAM (total 2KB)
 // this is initialized with font.mi (font.vh + logo.vh)
 // $000-$37F: Character buffer RAM (32*28)
-// $380-$3FF: Logo ROM (14*9 bytes)
+// $380-$3FF: Logo ROM (12*10 bytes)
 // $400-$800: Font ROM
 gowin_dpb_menu menu_mem (
     .clka(clk), .reseta(1'b0), .ocea(), .cea(1'b1), 
@@ -62,6 +63,7 @@ reg [6:0] logo_addr;
 reg [2:0] logo_xoff;
 reg logo_active;
 reg [14:0] color_buf;
+reg is_space, clear_buf;
 reg [7:0] x_r;
 
 // Rendering state machine
@@ -73,12 +75,14 @@ localparam OUTPUT = 3;      // output new pixel and fetch character
 
 always @* begin             // address and output logic
     color = color_buf;
+    clear = clear_buf;
     case (state)
     MAIN:           mem_addr_b = {1'b0, y[7:3], x[7:3]};   
     FETCH_FONT:     mem_addr_b = {1'b1, mem_do_b[7] ? 7'h3F : mem_do_b[6:0], y[2:0]};  
     FETCH_LOGO:     mem_addr_b = {4'b0111, logo_addr};
     OUTPUT: begin
         mem_addr_b = {1'b0, y[7:3], x[7:3]};
+        clear = logo_active | is_space;
         if (logo_active)
             color = mem_do_b[logo_xoff] ? COLOR_LOGO : COLOR_BACK;
         else
@@ -96,9 +100,9 @@ always @(posedge hclk) begin    // actual state machine
     case (state)
     MAIN, OUTPUT: begin
         state <= MAIN;
-        if (state == OUTPUT) color_buf <= color;
+        if (state == OUTPUT) begin color_buf <= color; clear_buf <= clear; end
         if (x[0] != x_r[0]) begin   // moved to new pixel
-            if (x >= LOGO_X && x < LOGO_X+72 && y >= LOGO_Y && y < LOGO_Y+14) begin
+            if (x >= LOGO_X && x < LOGO_X+80 && y >= LOGO_Y && y < LOGO_Y+12) begin
                 state <= FETCH_LOGO;
                 logo_active <= 1;
             end else begin
@@ -108,12 +112,15 @@ always @(posedge hclk) begin    // actual state machine
         end
         logo_x = x - LOGO_X;
         logo_y = y - LOGO_Y;
-        logo_addr <= {logo_y, 3'b0} + logo_y + logo_x[6:3];
+        logo_addr <= {logo_y, 3'b0} + {logo_y, 1'b0} + logo_x[6:3];
         logo_xoff <= logo_x[2:0];
         is_cursor <= x[7:3] == 0;
     end
 
-    FETCH_FONT, FETCH_LOGO: state <= OUTPUT;
+    FETCH_FONT, FETCH_LOGO: begin
+        state <= OUTPUT;
+        is_space <= mem_do_b[6:0] == 7'h20;
+    end
 
     default: ;
     endcase

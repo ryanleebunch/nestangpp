@@ -2,6 +2,10 @@
 
 // MMC2 mapper chip. PRG ROM: 128kB. Bank Size: 8kB. CHR ROM: 128kB
 module MMC2(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -25,6 +29,7 @@ module MMC2(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = latch_1;
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -102,7 +107,11 @@ reg latch_0, latch_1;
 always @(posedge clk)
 if (~enable)
 	{prg_bank, chr_bank_0a, chr_bank_0b, chr_bank_1a, chr_bank_1b, mirroring} <= 0;
-else if (ce) begin
+else if (scan_en) begin
+	if (scan_shift)
+		{prg_bank, chr_bank_0a, chr_bank_0b, chr_bank_1a, chr_bank_1b, mirroring} <=
+			{scan_in, prg_bank, chr_bank_0a, chr_bank_0b, chr_bank_1a, chr_bank_1b, mirroring} >> 1;
+end else if (ce) begin
 	if (prg_write && prg_ain[15]) begin
 		case(prg_ain[14:12])
 			2: prg_bank <= prg_din[3:0];     // $A000
@@ -122,7 +131,11 @@ end
 always @(posedge clk)
 if (~enable)
 	{latch_0, latch_1} <= 0;
-else if (ce && chr_read) begin
+else if (scan_en) begin
+	if (scan_shift)
+		{latch_0, latch_1} <=
+			{mirroring, latch_0, latch_1} >> 1;
+end else if (ce && chr_read) begin
 	latch_0 <= (chr_ain & 14'h3fff) == 14'h0fd8 ? 1'd0 : (chr_ain & 14'h3fff) == 14'h0fe8 ? 1'd1 : latch_0;
 	latch_1 <= (chr_ain & 14'h3ff8) == 14'h1fd8 ? 1'd0 : (chr_ain & 14'h3ff8) == 14'h1fe8 ? 1'd1 : latch_1;
 end
@@ -162,6 +175,10 @@ endmodule
 
 // MMC4 mapper chip. PRG ROM: 256kB. Bank Size: 16kB. CHR ROM: 128kB
 module MMC4(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -185,6 +202,7 @@ module MMC4(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = latch_1;
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? prg_dout : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -260,7 +278,11 @@ reg latch_0, latch_1;
 
 // Update registers
 always @(posedge clk) 
-if (ce) begin
+if (scan_en) begin
+	if (scan_shift)
+		{prg_bank, chr_bank_0a, chr_bank_0b, chr_bank_1a, chr_bank_1b, mirroring} <=
+			{scan_in, prg_bank, chr_bank_0a, chr_bank_0b, chr_bank_1a, chr_bank_1b, mirroring} >> 1;
+end else if (ce) begin
 	if (~enable)
 		prg_bank <= 4'b1110;
 	else if (prg_write && prg_ain[15]) begin
@@ -280,7 +302,11 @@ end
 // PPU reads $1FD8 through $1FDF: latch 1 is set to $FD for subsequent reads
 // PPU reads $1FE8 through $1FEF: latch 1 is set to $FE for subsequent reads
 always @(posedge clk)
-if (ce & chr_read) begin
+if (scan_en) begin
+	if (scan_shift)
+		{latch_0, latch_1} <=
+			{mirroring, latch_0, latch_1} >> 1;
+end else if (ce & chr_read) begin
 	latch_0 <= (chr_ain & 14'h3ff8) == 14'h0fd8 ? 1'd0 : (chr_ain & 14'h3ff8) == 14'h0fe8 ? 1'd1 : latch_0;
 	latch_1 <= (chr_ain & 14'h3ff8) == 14'h1fd8 ? 1'd0 : (chr_ain & 14'h3ff8) == 14'h1fe8 ? 1'd1 : latch_1;
 end

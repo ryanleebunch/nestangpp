@@ -12,13 +12,29 @@ module nes2hdmi (
     input [8:0] cycle,
     input [8:0] scanline,
     input [15:0] sample,
+    // The NES should wait in line 242 while this is 1 (clk_pixel domain). Then it always draws a line before HDMI shows it, and
+    // HDMI has shown a line before the NES draws the next picture: no tearing.
+    // 1 NES line is 2.87 HDMI lines, and HDMI shows NES lines 8-231, 3.21 HDMI lines each. If the NES is in line 242 at cy=C,
+    // it starts line 0 at C+57. That has to be between cy=57 and cy=724, so C can be 0 to 667. A late C has less delay.
+    // The NES is a bit faster than HDMI: a picture takes 357368 clk = 1237043 pixels, and 1650 x 750 = 1237500. So it waits
+    // 132 clk (6 us) in each picture, and always continues at the start of the window.
+    output logic hold,
+
     input aspect_8x7,       // 1: 8x7 pixel aspect ratio mode
+
+    // read or write the picture, only while frozen=1. rdata is valid two clk after raddr. The NES draws over it when it runs again
+    input frozen,
+    input [15:0] raddr,         // y * 256 + x, also for writing
+    output logic [5:0] rdata,
+    input pic_we,
+    input [5:0] pic_wdata,
 
     // overlay interface
     input overlay,
     output [7:0] overlay_x,
     output [7:0] overlay_y,
     input [14:0] overlay_color, // BGR5
+    input overlay_clear,        // show the NES picture here and not the overlay
 
 	// video clocks
 	input clk_pixel,
@@ -81,7 +97,8 @@ logic [5:0] mem_portB_rdata;
 always_ff @(posedge clk) begin
     if (mem_portA_we) begin
         mem[mem_portA_addr] <= mem_portA_wdata;
-    end
+    end else
+        rdata <= mem[mem_portA_addr];
 end
 
 // BRAM port B read
@@ -107,6 +124,10 @@ always @(posedge clk) begin
         mem_portA_addr <= {scanline[7:0], cycle[7:0]};
         mem_portA_wdata <= color;
         mem_portA_we <= 1'b1;
+    end else if (frozen) begin
+        mem_portA_addr <= raddr;
+        mem_portA_wdata <= pic_wdata;
+        mem_portA_we <= pic_we;
     end
 end
 
@@ -136,6 +157,10 @@ always @(posedge clk_pixel) begin       // crossing clock domain
     audio_sample_word[1] <= audio_sample_word0[1];
 end
 
+localparam HOLD_END = 620, HOLD_START = 660;
+always_ff @(posedge clk_pixel)
+    hold <= cy < HOLD_END || cy >= HOLD_START;
+
 //
 // Video
 // Scale 256x224 to 1280x720
@@ -154,6 +179,9 @@ assign overlay_x = xx;
 assign overlay_y = yy;
 localparam XSTART = (1280 - 960) / 2;   // 960:720 = 4:3
 localparam XSTOP = (1280 + 960) / 2;
+localparam [23:0] COLOR_SIDE = 24'h000000;  // left and right of the NES picture
+localparam [23:0] COLOR_EDGE = 24'h303030;  // one dot wide line next to the picture, to show where it ends
+reg at_edge;
 
 // address calculation
 // Assume the video occupies fully on the Y direction, we are upscaling the video by `720/height`.
@@ -173,6 +201,8 @@ always @(posedge clk_pixel) begin
         active_t = 0;
         active <= 0;
     end
+
+    at_edge <= cx == XSTART - 2 || cx == XSTOP - 1;     // the dots just before and after active
 
     if (active_t | active) begin        // increment xx
         xcnt <= xcnt_next;
@@ -207,12 +237,12 @@ end
 reg [23:0] NES_PALETTE [0:63];
 always @(posedge clk_pixel) begin
     if (active) begin
-        if (overlay)
+        if (overlay && !overlay_clear)
             rgb <= {overlay_color[4:0],3'b0,overlay_color[9:5],3'b0,overlay_color[14:10],3'b0};       // BGR5 to RGB8
         else
             rgb <= NES_PALETTE[mem_portB_rdata];
     end else
-        rgb <= 24'h303030;
+        rgb <= at_edge ? COLOR_EDGE : COLOR_SIDE;
 end
 
 // HDMI output.

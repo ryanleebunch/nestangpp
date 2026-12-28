@@ -40,12 +40,14 @@ module iosys_picorv32 #(
     input hclk,                     // hdmi clock
     // input clkref,                   // 1/2 of clk 
     input resetn,
+    output reg sys_reset,           // pulse: the firmware asks to reset the whole system
 
     // OSD display interface
     output overlay,
     input [7:0] overlay_x,         // 720p
     input [7:0] overlay_y,
     output [15:0] overlay_color,    // BGR5, [15] is opacity
+    output overlay_clear,           // see-through menu: the game shows here
     input [11:0] joy1,              // joystick 1: (R L X A RT LT DN UP START SELECT Y B)
     input [11:0] joy2,              // joystick 2
 
@@ -109,6 +111,9 @@ wire spiflash_reg_wait;
 always @(posedge clk) begin
     if (~resetn) begin
         flash_loaded <= 0;
+        flash_loading <= 0;             // the reset may come while loading
+        flash_start <= 0;
+        flash_wr <= 0;
         flash_addr = {21{1'b1}};
     end else begin
         flash_start <= 0;
@@ -122,7 +127,8 @@ always @(posedge clk) begin
 
         if (flash_loading) begin
             if (flash_out_strb) begin
-                reg [20:0] next_addr = flash_addr + 1;
+                reg [20:0] next_addr;
+                next_addr = flash_addr + 1;
                 flash_addr <= next_addr;
                 flash_d <= flash_dout;
                 flash_wr <= 1;
@@ -183,12 +189,15 @@ wire        spiflash_reg_byte_sel = mem_valid && (mem_addr == 32'h0200_0070);
 wire        spiflash_reg_word_sel = mem_valid && (mem_addr == 32'h0200_0074);
 wire        spiflash_reg_ctrl_sel = mem_valid && (mem_addr == 32'h0200_0078);
 
+wire        sysreset_reg_sel = mem_valid && (mem_addr == 32'h0200_0090);          // write anything to reset the system
+always @(posedge clk) sys_reset <= resetn && sysreset_reg_sel && mem_wstrb != 0;
+
 assign mem_ready = ram_ready || textdisp_reg_char_sel || simpleuart_reg_div_sel || 
             romload_reg_ctrl_sel || romload_reg_data_sel || joystick_reg_sel || time_reg_sel || cycle_reg_sel || id_reg_sel ||
             (simpleuart_reg_dat_sel && !simpleuart_reg_dat_wait) ||
             ((simplespimaster_reg_byte_sel || simplespimaster_reg_word_sel) && !simplespimaster_reg_wait) ||
             (spiflash_reg_byte_sel || spiflash_reg_word_sel) && !spiflash_reg_wait ||
-            spiflash_reg_ctrl_sel;
+            spiflash_reg_ctrl_sel || sysreset_reg_sel;
 
 assign mem_rdata = ram_ready ? ram_rdata :
         joystick_reg_sel ? {4'b0, joy2, 4'b0, joy1} :
@@ -217,23 +226,28 @@ picorv32 #(
 );
 
 // text display @ 0x0200_0000
+wire text_clear;
 textdisp #(.COLOR_LOGO(COLOR_LOGO)) disp (
     .clk(clk), .hclk(hclk), .resetn(resetn),
-    .x(overlay_x), .y(overlay_y), .color(overlay_color),
+    .x(overlay_x), .y(overlay_y), .color(overlay_color), .clear(text_clear),
     .reg_char_we(textdisp_reg_char_sel ? mem_wstrb : 4'b0),
     .reg_char_di(mem_wdata) 
 );
 
-// toggle overlay display on/off
+// toggle overlay display on/off. [25:24]: 1 on, 2 off, 3 on and see-through (the game shows where a character is a space)
 reg overlay_buf = 1;
+reg see_through = 0;
+assign overlay_clear = see_through & text_clear;
 assign overlay = overlay_buf;
 always @(posedge clk) begin
     if (~resetn) begin
         overlay_buf <= 1;
+        see_through <= 0;
     end else begin
         if (textdisp_reg_char_sel && mem_wstrb[0]) begin
             case (mem_wdata[25:24])
-            2'd1: overlay_buf <= 1;
+            2'd1: begin overlay_buf <= 1; see_through <= 0; end
+            2'd3: begin overlay_buf <= 1; see_through <= 1; end
             2'd2: overlay_buf <= 0;
             default: ;
             endcase
@@ -302,6 +316,8 @@ always @(posedge clk) begin
         if (mem_wdata[7:0] == 8'd0)
             rom_loading <= 0;
     end    
+    if (~resetn)
+        rom_loading <= 0;
 end
 
 // SPI flash @ 0x02000_0070

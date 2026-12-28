@@ -19,6 +19,10 @@
 // https://forums.nesdev.com/viewtopic.php?f=3&t=14120
 
 module DmaController(
+	input scan_en,          // freeze, see savestate.sv
+	input scan_shift,       // shift the scan chain by one bit
+	input scan_in,
+	output scan_out,
 	input clk,
 	input ce,
 	input reset,
@@ -44,7 +48,11 @@ reg [7:0] sprite_dma_lastval;
 reg [15:0] sprite_dma_addr;     // sprite dma source addr
 wire [8:0] new_sprite_dma_addr = sprite_dma_addr[7:0] + 8'h01;
 
-always @(posedge clk) if (reset) begin
+assign scan_out = sprite_dma_addr[0];
+
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift) {dmc_state, spr_state, sprite_dma_lastval, sprite_dma_addr} <= {scan_in, dmc_state, spr_state, sprite_dma_lastval, sprite_dma_addr} >> 1;
+end else if (reset) begin
 	dmc_state <= 0;
 	spr_state <= 0;
 	sprite_dma_lastval <= 0;
@@ -55,14 +63,15 @@ end else if (ce) begin
 
 	if (sprite_trigger) begin sprite_dma_addr <= {data_from_cpu, 8'h00}; spr_state <= 1; end
 	if (spr_state == 1 && cpu_read && odd_cycle) spr_state <= 3;
-	if (spr_state[1] && !odd_cycle && dmc_state == 1) spr_state <= 1;
+	if (spr_state[1] && dmc_ack) spr_state <= 1;
 	if (spr_state[1] && odd_cycle) sprite_dma_addr[7:0] <= new_sprite_dma_addr[7:0];
 	if (spr_state[1] && odd_cycle && new_sprite_dma_addr[8]) spr_state <= 0;
 	if (spr_state[1]) sprite_dma_lastval <= data_from_ram;
 end
 
-assign pause_cpu = (spr_state[0] || dmc_trigger);
-assign dmc_ack   = (dmc_state == 1 && !odd_cycle);
+// A DMC DMA that is cancelled after its first get cycle still takes the cycle in which it would have read
+assign pause_cpu = (spr_state[0] || dmc_trigger || dmc_state);
+assign dmc_ack   = (dmc_state == 1 && !odd_cycle && dmc_trigger);
 assign aout_enable = dmc_ack || spr_state[1];
 assign read = !odd_cycle;
 assign data_to_ram = sprite_dma_lastval;
@@ -71,6 +80,21 @@ assign aout = dmc_ack ? dmc_dma_addr : !odd_cycle ? sprite_dma_addr : 16'h2004;
 endmodule
 
 module NES(
+	output [8:0] scan_mapper_bits,  // mapper part of the scan chain
+	output scan_mapper_ok,
+	output cpu_sync,            // the 6502 reads the first byte of an instruction
+	input [9:0] state_addr,     // access to OAM and palette while frozen
+	input [7:0] state_din,
+	input state_we_map,             // RAM inside a mapper
+	output [7:0] state_dout_map,
+	input state_we_oam,
+	input state_we_pal,
+	output [7:0] state_dout_oam,
+	output [5:0] state_dout_pal,
+	input scan_en,          // freeze, see savestate.sv
+	input scan_shift,       // shift the scan chain by one bit
+	input scan_in,
+	output scan_out,
 	input         clk,
 	input         reset_nes,
 	input         cold_reset,
@@ -153,6 +177,11 @@ module NES(
 // - Cart CE should happen on the second PPU tick in a CPU cycle always
 // - PPU read/write should happen on the last PPU tick in a CPU cycle (usually third)
 
+// Scan chain for save states. savestate.sv sets scan_en right after cpu_ce in vertical blank. The clock dividers are always
+// 1 and ppu_tick is always 0 then, so they only stop. There are no clock enables, and memory accesses are held back until
+// scan_en is 0 again.
+wire [3:0] scan;
+
 assign nes_div = div_sys;
 assign apu_ce = cpu_ce;
 
@@ -204,7 +233,9 @@ reg [2:0] cpu_tick_count;
 
 wire skip_ppu_cycle = (cpu_tick_count == 4) && (ppu_tick == 0);
 
-always @(posedge clk) begin
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift) odd_or_even <= scan_in;
+end else begin
 	if (~freeze_clocks | ~(div_ppu == (div_ppu_n - 1'b1))) begin
 		if (~skip_ppu_cycle)
 			div_cpu <= cpu_ce || (ppu_ce && div_cpu > div_cpu_n) ? 1'b1 : div_cpu + 1'b1;
@@ -260,6 +291,8 @@ end
 wire [15:0] cpu_addr;
 wire cpu_rnw;
 wire pause_cpu;
+wire cpu_fetch;
+assign cpu_sync = cpu_fetch && ~pause_cpu;
 wire nmi;
 wire mapper_irq;
 wire apu_irq;
@@ -269,6 +302,7 @@ wire apu_irq;
 // of M2, which corresponds with CPU ce, so no latches needed.
 
 T65 cpu(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan[0]), .scan_out(scan[1]),
 	.Mode   (0),
 	.BCD_en (0),
 
@@ -282,7 +316,7 @@ T65 cpu(
 	.NMI_n  (~nmi),
 	.SO_n   (1'b1),
 	.R_W_n  (cpu_rnw),
-	.Sync(), .EF(), .MF(), .XF(), .ML_n(), .VP_n(), .VDA(), .VPA(),
+	.Sync(cpu_fetch), .EF(), .MF(), .XF(), .ML_n(), .VP_n(), .VDA(), .VPA(),
 
 	.A      (cpu_addr),
 	.DI     (cpu_rnw ? from_data_bus : cpu_dout),
@@ -305,6 +339,7 @@ wire mr_int      = dma_aout_enable ? dma_read  : cpu_rnw;
 wire mw_int      = dma_aout_enable ? !dma_read : !cpu_rnw;
 
 DmaController dma(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(odd_or_even), .scan_out(scan[0]),
 	.clk            (clk),
 	.ce             (cpu_ce),
 	.reset          (reset),
@@ -329,14 +364,19 @@ DmaController dma(
 /**********************************************************/
 
 wire apu_cs = addr >= 'h4000 && addr < 'h4018;
+// The registers inside the CPU chip only look at the low 5 bits of the address, but are only selected while the 6502
+// itself has $4000-$401F on its address bus. So a DMA can read them at other addresses, and normally not at their own.
+wire reg_cs = cpu_addr[15:5] == 11'b0100_0000_000;
+wire reg_4015 = reg_cs && addr[4:0] == 5'h15;
 wire [7:0] apu_dout;
 wire [15:0] sample_apu;
 
 APU apu(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan[1]), .scan_out(scan[2]),
 	.MMC5           (1'b0),
 	.clk            (clk),
 	.PHI2           (phi2),
-	.CS             (apu_cs),
+	.CS             (reg_cs),
 	.PAL            (sys_type[0]),
 	.ce             (apu_ce),
 	.reset          (reset),
@@ -372,15 +412,25 @@ wire [15:0] sample_inverted = 16'hFFFF - sample_apu;
 wire [1:0] audio_en = {int_audio, ext_audio};
 wire [15:0] audio_mappers = (audio_en == 2'd1) ? 16'd0 : sample_inverted;
 
+// The pins change at the end of a get cycle (odd_or_even = 0), so a value that is only there in a put cycle is not seen.
+// joy_reg is not in the scan chain, it only differs from joy_out for a cycle.
 reg [2:0] joy_out;
-always @(posedge clk) begin
-	if (joypad1_cs && mw_int)
-		joy_out <= cpu_dout[2:0];
+reg [2:0] joy_reg;
+wire [2:0] joy_new = (addr == 'h4016 && mw_int) ? cpu_dout[2:0] : joy_reg;
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift) begin
+		{joy_out} <= {scan[3], joy_out} >> 1;
+		joy_reg <= joy_out;
+	end
+end else begin
+	joy_reg <= joy_new;
+	if (cpu_ce && ~odd_or_even)
+		joy_out <= joy_new;
 end
 
 // Joypads are mapped into the APU's range.
-wire joypad1_cs = (addr == 'h4016);
-wire joypad2_cs = (addr == 'h4017);
+wire joypad1_cs = reg_cs && addr[4:0] == 5'h16;
+wire joypad2_cs = reg_cs && addr[4:0] == 5'h17;
 assign joypad_out = joy_out;
 assign joypad_clock = {joypad2_cs && mr_int, joypad1_cs && mr_int};
 
@@ -398,7 +448,9 @@ wire mr_ppu     = mr_int && ppu_read; // Read *from* the PPU.
 wire mw_ppu     = mw_int && ppu_write; // Write *to* the PPU.
 wire ppu_cs = addr >= 'h2000 && addr < 'h4000;
 wire [7:0] ppu_dout;            // Data from PPU to CPU
-wire chr_read, chr_write;       // If PPU reads/writes from VRAM
+wire chr_read_ppu, chr_write_ppu;
+wire chr_read = chr_read_ppu && ~scan_en;       // If PPU reads/writes from VRAM
+wire chr_write = chr_write_ppu && ~scan_en;
 wire [13:0] chr_addr;           // Address PPU accesses in VRAM
 wire [7:0] chr_from_ppu;        // Data from PPU to VRAM
 wire [7:0] chr_to_ppu;
@@ -407,6 +459,9 @@ wire [8:0] ppu_cycle;
 assign cycle = use_fake_h ? 9'd340 : ppu_cycle;
 
 PPU ppu(
+	.state_addr(state_addr[7:0]), .state_din(state_din), .state_we_oam(state_we_oam), .state_we_pal(state_we_pal),
+	.state_dout_oam(state_dout_oam), .state_dout_pal(state_dout_pal),
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan[2]), .scan_out(scan[3]),
 	.clk              (clk),
 	.ce               (ppu_ce),
 	.reset            (reset),
@@ -418,8 +473,8 @@ PPU ppu(
 	.read             (ppu_cs && mr_ppu),
 	.write            (ppu_cs && mw_ppu),
 	.nmi              (nmi),
-	.vram_r           (chr_read),
-	.vram_w           (chr_write),
+	.vram_r           (chr_read_ppu),
+	.vram_w           (chr_write_ppu),
 	.vram_a           (chr_addr),
 	.vram_din         (chr_to_ppu),
 	.vram_dout        (chr_from_ppu),
@@ -438,8 +493,8 @@ PPU ppu(
 wire [15:0] prg_addr = addr;
 wire [7:0] prg_din = dbus & (prg_conflict ? cpumem_din : 8'hFF);
 
-wire prg_read /* synthesis syn_keep=1 */  = mr_int && cart_pre && !apu_cs && !ppu_cs;
-wire prg_write = mw_int && cart_pre && !apu_cs && !ppu_cs;
+wire prg_read /* synthesis syn_keep=1 */  = mr_int && cart_pre && !apu_cs && !ppu_cs && ~scan_en;
+wire prg_write = mw_int && cart_pre && !apu_cs && !ppu_cs && ~scan_en;
 
 wire prg_allow /* synthesis syn_keep=1 */, prg_bus_write, prg_conflict, vram_a10, vram_ce, chr_allow;
 wire [21:0] prg_linaddr, chr_linaddr;
@@ -449,7 +504,14 @@ wire [15:0] sample_ext;
 
 assign save_written = (mapper_flags[7:0] == 8'h14) ? (prg_linaddr[21:18] == 4'b1111 && prg_write) : (prg_addr[15:13] == 3'b011 && prg_write) | bram_write;
 
+reg [7:0] open_bus_data;
+// Bit 5 of $4015 is what was last on the data bus inside the CPU chip. Not in the scan chain, copied from open_bus_data.
+reg internal_bus_5;
+
 cart_top multi_mapper (
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(open_bus_data[0]), .scan_out(scan_out),
+	.state_addr(state_addr), .state_din(state_din), .state_we(state_we_map), .state_dout(state_dout_map),
+	.scan_bits(scan_mapper_bits), .scan_ok(scan_mapper_ok),
 	// FPGA specific
 	.clk               (clk),
 	.reset             (reset),
@@ -528,35 +590,43 @@ assign ppumem_read  = chr_read;
 assign ppumem_write = chr_write && (chr_allow || vram_ce);
 assign ppumem_dout  = chr_from_ppu;
 
-reg [7:0] open_bus_data;
 
-always @(posedge clk) begin
-	open_bus_data <= from_data_bus;
+
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift) {open_bus_data} <= {joy_out[0], open_bus_data} >> 1;
+	internal_bus_5 <= open_bus_data[5];
+end else begin
+	// Writes drive the bus too. Reads of $4015 stay inside the CPU chip
+	open_bus_data <= mw_int ? dbus : external_bus;
+	if (mw_int || !reg_4015)
+		internal_bus_5 <= mw_int ? dbus[5] : external_bus[5];
 end
 
 assign from_data_bus = genie_ovr ? genie_data : raw_data_bus;
 
-reg [7:0] raw_data_bus;
+reg [7:0] raw_data_bus, external_bus;
 
 always @* begin
 	if (reset)
-		raw_data_bus = 0;
-	else if (apu_cs) begin
-		if (joypad1_cs)
-			raw_data_bus = {open_bus_data[7:5], joypad1_data};
-		else if (joypad2_cs)
-			raw_data_bus = {open_bus_data[7:5], joypad2_data};
-		else
-			raw_data_bus = (addr == 16'h4015) ? apu_dout : open_bus_data;
-	end else if (ppu_cs) begin
-		raw_data_bus = ppu_dout;
-	end else if (prg_allow) begin
-		raw_data_bus = cpumem_din;
-	end else if (prg_bus_write) begin
-		raw_data_bus = prg_dout_mapper;
-	end else begin
-		raw_data_bus = open_bus_data;
-	end
+		external_bus = 0;
+	else if (apu_cs)
+		external_bus = open_bus_data;
+	else if (ppu_cs)
+		external_bus = ppu_dout;
+	else if (prg_allow)
+		external_bus = cpumem_din;
+	else if (prg_bus_write)
+		external_bus = prg_dout_mapper;
+	else
+		external_bus = open_bus_data;
+
+	// Controllers drive the lower 5 bits, also if a DMA reads something else at the same time
+	if (joypad1_cs)
+		external_bus[4:0] = joypad1_data;
+	else if (joypad2_cs)
+		external_bus[4:0] = joypad2_data;
+
+	raw_data_bus = reg_4015 ? {apu_dout[7:6], dma_aout_enable ? external_bus[5] : internal_bus_5, apu_dout[4:0]} : external_bus;
 end
 
 endmodule

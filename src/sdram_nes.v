@@ -56,7 +56,8 @@ module sdram_nes #(
 	output reg [7:0]  doutB,      // data output to ppu
 
     // RISC-V softcore
-    input      [20:1] rv_addr,      // 2MB RV memory space, bank 2
+    input      [1:0]  rv_bank,      // 2: normal. 0, 1: NES memory, only while the NES is frozen
+    input      [20:1] rv_addr,      // 2MB RV memory space
     input      [15:0] rv_din,       // 16-bit accesses
     input      [1:0]  rv_ds,
     output reg [15:0] rv_dout,
@@ -102,6 +103,7 @@ reg cfg_now;            // pulse for configuration
 // requests
 reg [21:0] addr_latch[0:1];
 reg [15:0] din_latch[0:1];
+reg  [1:0] rv_bank_latch;
 reg  [2:0] oe_latch;
 reg  [2:0] we_latch;
 reg  [1:0] ds[0:1];
@@ -173,7 +175,7 @@ always @* begin
 	next_din[1] = 0;
     if (rv_req ^ rv_req_ack) begin
 		next_port[1] = PORT_RV;
-		next_addr[1] = {rv_addr, 1'b0};
+		next_addr[1] = {1'b0, rv_addr, 1'b0};
 		next_we[1] = rv_we;
 		next_oe[1] = ~rv_we;
 		next_din[1] = rv_din;
@@ -268,7 +270,8 @@ always @(posedge clk) begin
                 { we_latch[1], oe_latch[1] } <= { next_we[1], next_oe[1] };
                 addr_latch[1] <= next_addr[1];
                 a <= next_addr[1][20:10];
-                SDRAM_BA <= 2'd2;
+                SDRAM_BA <= rv_bank;
+                rv_bank_latch <= rv_bank;
                 din_latch[1] <= next_din[1];
                 ds[1] <= next_ds[1];
                 if (next_port[1] != PORT_NONE) begin 
@@ -306,7 +309,7 @@ always @(posedge clk) begin
             // RV
             if (cycle[4] && (oe_latch[1] || we_latch[1])) begin
                 cmd <= we_latch[1]?CMD_Write:CMD_Read;
-			    SDRAM_BA <= 2'd2;
+			    SDRAM_BA <= rv_bank_latch;
 `ifdef NANO
                 a <= addr_latch[1][9:2];  
 `else

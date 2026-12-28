@@ -130,6 +130,10 @@
 import t65::*;
 
 module T65(
+    input scan_en,          // freeze, see savestate.sv
+    input scan_shift,       // shift the scan chain by one bit
+    input scan_in,
+    output scan_out,
     input [1:0] Mode,   // "00" => 6502, "01" => 65C02, "10" => 65C816
     input BCD_en,       // '0' => 2A03/2A07, '1' => others
 
@@ -331,8 +335,15 @@ always @(posedge Clk) begin
     end
 end
 
+// Scan chain for save states. Not included, because they are constant or not used in the NES: S[15:8], PBR, DBR, EF_i,
+// MF_i, XF_i, Mode_r, SO_n_o, Res_n_i, Res_n_d
+wire [2:0] scan = {NMI_entered, P[0], rdy_mod};
+assign scan_out = IRQ_n_o;
+
 always @(posedge Clk) begin
-    if (~Res_n_i) begin
+    if (scan_en) begin
+        if (scan_shift) {PC, IR, S[7:0], BCD_en_r, ALU_Op_r, Write_Data_r, Set_Addr_To_r, WRn_i, NMICycle, IRQCycle, rdy_mod} <= {scan_in, PC, IR, S[7:0], BCD_en_r, ALU_Op_r, Write_Data_r, Set_Addr_To_r, WRn_i, NMICycle, IRQCycle, rdy_mod} >> 1;
+    end else if (~Res_n_i) begin
         PC <= 0;        // Program Counter
         IR <= 0;
         S <= 0;         // Dummy
@@ -434,7 +445,9 @@ assign PCAdder = PCAdd ? PC[7:0] + {DL[7], DL} : {1'b0, PC[7:0]};
 always @(posedge Clk) begin
     reg [7:0] tmpP;     //Lets try to handle loading P at mcycle=0 and set/clk flags at same cycle
 
-    if (~Res_n_i) begin
+    if (scan_en) begin
+        if (scan_shift) {ABC[7:0], X[7:0], Y[7:0], P} <= {scan[0], ABC[7:0], X[7:0], Y[7:0], P} >> 1;
+    end else if (~Res_n_i) begin
         P <= 0;         // ensure we have nothing set on reset      
     end else if (Enable) begin
         tmpP = P;
@@ -500,7 +513,9 @@ always @(posedge Clk) begin
   //-------------------------------------------------------------------------
   
   always @(posedge Clk) begin
-    if (~Res_n_i) begin
+    if (scan_en) begin
+        if (scan_shift) {BusA_r, BusB, BusB_r, AD, BAL, BAH, DL, NMI_entered} <= {scan[1], BusA_r, BusB, BusB_r, AD, BAL, BAH, DL, NMI_entered} >> 1;
+    end else if (~Res_n_i) begin
         BusA_r <= 0;
         BusB <= 0;
         BusB_r <= 0;
@@ -636,7 +651,9 @@ end
   //-----------------------------------------------------------------------
   
 always @(posedge Clk) begin
-    if (~Res_n_i) begin
+    if (scan_en) begin
+        if (scan_shift) {MCycle, RstCycle, NMIAct, IRQReq, NMIReq, NMI_n_o, IRQ_n_o} <= {scan[2], MCycle, RstCycle, NMIAct, IRQReq, NMIReq, NMI_n_o, IRQ_n_o} >> 1;
+    end else if (~Res_n_i) begin
         MCycle <= 1;
         RstCycle <= 1;
         NMIAct <= 0;

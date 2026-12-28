@@ -104,6 +104,10 @@ endmodule
 
 // Mapper 16, 153, 159 Bandai
 module Mapper16(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -165,7 +169,7 @@ reg [15:0] irq_counter;
 reg [15:0] irq_latch;
 reg eeprom_scl, eeprom_sda;
 wire submapper5 = (flags[24:21] == 5);
-wire mapper153 = (flags[7:0] == 153);
+wire mapper153 = (flags[7:0] == 153) || (flags[7:0] == 16 && flags[10:8] == 5);    // 512KB is only Famicom Jump 2, often with header 16
 wire mapper159 = (flags[7:0] == 159);
 wire mapperalt = submapper5 | mapper159 | mapper153;
 
@@ -185,8 +189,14 @@ always @(posedge clk) begin
 		irq_counter <= 0;
 		irq_latch <= 0;
 		irq_up <= 0;
+		irq_enable <= 0;
+		irq <= 0;
 		eeprom_scl <= 0;
 		eeprom_sda <= 0;
+	end else if (scan_en) begin
+		if (scan_shift)
+			{outer_prg_bank, inner_prg_bank, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, chr_bank_6, chr_bank_7, mirroring, irq_counter, irq_latch, irq_up, irq_enable, irq, eeprom_scl, eeprom_sda} <=
+				{scan_in, outer_prg_bank, inner_prg_bank, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, chr_bank_6, chr_bank_7, mirroring, irq_counter, irq_latch, irq_up, irq_enable, irq, eeprom_scl, eeprom_sda} >> 1;
 	end else if (ce) begin
 		irq_up <= 1'b0;
 		if (prg_write)
@@ -288,6 +298,7 @@ assign mapper_addr[7:0] = ram_addr;
 assign mapper_ovr = mapper159 || submapper5;
 
 EEPROM_24C0x eeprom(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(eeprom_sda), .scan_out(scan_out),
 	.type_24C01(mapper159),         //24C01 is 128 bytes, 24C02 is 256 bytes
 	.clk(clk),
 	.ce(ce),
@@ -309,6 +320,10 @@ endmodule
 
 // Mapper 18, Jaleco SS88006
 module Mapper18(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -380,6 +395,13 @@ if (~enable) begin
 	irq_reload <= 0;
 	irq_counter <= 0;
 	irq_enable <= 4'h0;
+	ram_enable <= 0;
+	irq_ack <= 0;
+	irq <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{prg_bank_0, prg_bank_1, prg_bank_2, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, chr_bank_6, chr_bank_7, mirroring, irq_ack, irq_enable, irq_reload, irq_counter, ram_enable, irq} <=
+			{scan_in, prg_bank_0, prg_bank_1, prg_bank_2, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5, chr_bank_6, chr_bank_7, mirroring, irq_ack, irq_enable, irq_reload, irq_counter, ram_enable, irq} >> 1;
 end else if (ce) begin
 	irq_ack <= 1'b0;
 
@@ -496,6 +518,7 @@ assign prg_dout = 8'hFF;
 assign prg_allow = (prg_ain[15] && !prg_write) || (prg_is_ram && ram_enable[0] && (ram_enable[1] || !prg_write));
 assign chr_allow = flags[15];
 assign vram_ce = chr_ain[13];
+assign scan_out = irq;
 
 endmodule
 
@@ -680,26 +703,25 @@ if (~enable) begin
 	prg_bank <= 0;
 	chr_bank <= 0;
 	mirroring <= flags[14];
+	irq_enable <= 0;
 	irq_counter <= 0;
 end else if (ce) begin
 	if (prg_write)
 		case(prg_ain & 16'he003)
 			16'h8000: chr_bank <= prg_din[3:0];
 			16'he000: prg_bank <= prg_din[3:0];
-			16'he001: mirroring <= prg_din[3];
+			16'he001: mirroring <= !prg_din[3];     // 0: vertical, 1: horizontal
 			16'he002: irq_enable <= prg_din[1];
 			default: ;
 		endcase
 
 	if (irq_enable)
 		irq_counter <= irq_counter + 15'd1;
-	else begin
-		irq <= 1'b0;	// ACK
+	else
 		irq_counter <= 0;
-	end
 
-	if (irq_counter == 15'h6000)
-		irq <= 1'b1;
+	// The IRQ ends by itself after 8192 cycles. Mario Baby waits for that.
+	irq <= irq_enable && (&irq_counter[14:13]);
 end
 
 always @* begin
@@ -997,6 +1019,10 @@ endmodule
 
 // iNES Mapper 228 represents the board used by Active Enterprises for Action 52 and Cheetahmen II.
 module Mapper228(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -1020,6 +1046,7 @@ module Mapper228(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = chr_bank[0];
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -1048,6 +1075,10 @@ always @(posedge clk)
 if (~enable) begin
 	{mirroring, prg_chip, prg_bank, prg_bank_mode} <= 0;
 	chr_bank <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{mirroring, prg_chip, prg_bank, prg_bank_mode, chr_bank} <=
+			{scan_in, mirroring, prg_chip, prg_bank, prg_bank_mode, chr_bank} >> 1;
 end else if (ce) begin
 	if (prg_ain[15] & prg_write) begin
 		{mirroring, prg_chip, prg_bank, prg_bank_mode} <= prg_ain[13:5];
@@ -1518,6 +1549,10 @@ endmodule
 // #255 -  110-in-1 - This runs with buggy menu selection.  It runs correctly as mapper 225.
 //  Unsure if any games require simulating missing 74-670 RAM (4 nybbles).
 module Mapper225(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -1541,6 +1576,7 @@ module Mapper225(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = ram[0][0];
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? prg_dout : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -1585,7 +1621,11 @@ reg [3:0] ram [3:0];
 always @(posedge clk) begin
 	if (~enable) begin
 		// resets?
-	end else if (ce) begin
+	end else if (scan_en) begin
+	if (scan_shift)
+		{bank_mode, ram[3], ram[2], ram[1], ram[0]} <=
+			{scan_in, bank_mode, ram[3], ram[2], ram[1], ram[0]} >> 1;
+end else if (ce) begin
 		if (prg_ain[15] && prg_write)
 			bank_mode <= prg_ain[14:0];
 		if (prg_ram && prg_write) // 5800-5FFF
@@ -2049,6 +2089,10 @@ assign vram_ce = chr_ain[13];
 endmodule
 
 module Mapper91(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -2073,6 +2117,7 @@ module Mapper91(
 	input [13:0] chr_ain_o
 );
 
+assign scan_out = last_a12;
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -2109,7 +2154,11 @@ always @(posedge clk)
 		outer_prg_bank <= 0;
 		outer_chr_bank <= 0;
 		last_a12 <= 0;
-	end else if (ce) begin
+	end else if (scan_en) begin
+	if (scan_shift)
+		{chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, prg_bank_0, prg_bank_1, outer_chr_bank, outer_prg_bank, irq_enabled, irq, irq_count, last_irq_count, last_a12} <=
+			{scan_in, chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3, prg_bank_0, prg_bank_1, outer_chr_bank, outer_prg_bank, irq_enabled, irq, irq_count, last_irq_count, last_a12} >> 1;
+end else if (ce) begin
 		if (prg_write) begin
 			if(prg_ain[15:13] == 3'b011) begin
 				case({prg_ain[12],prg_ain[1:0]}) // $6000, $7000

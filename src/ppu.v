@@ -5,6 +5,10 @@
 
 // Module handles updating the loopy scroll register
 module LoopyGen (
+    input scan_en,          // freeze, see savestate.sv
+    input scan_shift,       // shift the scan chain by one bit
+    input scan_in,
+    output scan_out,
     input clk,
     input ce,
     input is_rendering,
@@ -12,9 +16,12 @@ module LoopyGen (
     input [7:0] din,     // data input
     input read,          // read
     input write,         // write
+    input read_2007_done, // $2007 was read 4 dots ago: while rendering, the address steps now
     input is_pre_render, // Is this the pre-render scanline
     input [8:0] cycle,
     output [14:0] loopy,
+    output [3:0] t_high,        // Bits 8-11 of loopy_t
+    output v_update,            // loopy_t goes to loopy_v at the end of this dot
     output [2:0] fine_x_scroll  // Current loopy value
 );
 
@@ -28,6 +35,9 @@ reg [14:0] loopy_t;
 reg [2:0] loopy_x;
 // Latch
 reg ppu_address_latch;
+// The second write to $2006 changes loopy_v 3 dots later. Not in the scan chain, a freeze does it at once
+reg [1:0] v_delay;
+assign v_update = v_delay == 1;
 
 initial begin
     ppu_incr = 0;
@@ -37,17 +47,27 @@ initial begin
     ppu_address_latch = 0;
 end
 
+assign scan_out = ppu_address_latch;
+wire access_2007 = (read || write) && ain == 7;
+wire step_2007 = write && ain == 7 || read_2007_done;   // a step while rendering
+
 // Handle updating loopy_t and loopy_v
-always @(posedge clk) if (ce) begin
+always @(posedge clk) if (scan_en) begin
+    if (scan_shift) {ppu_incr, loopy_v, loopy_t, loopy_x, ppu_address_latch} <= {scan_in, ppu_incr, loopy_v, loopy_t, loopy_x, ppu_address_latch} >> 1;
+    else if (v_delay != 0) loopy_v <= loopy_t;
+    v_delay <= 0;
+end else if (ce) begin
+    if (v_delay != 0) v_delay <= v_delay - 1'd1;
     if (is_rendering) begin
-        // Increment course X scroll right after attribute table byte was fetched.
-        if (cycle[2:0] == 3 && (cycle < 256 || cycle >= 320 && cycle < 336)) begin
+        // Increment coarse X scroll at the end of each tile, and Y at the end of the line.
+        // Using $2007 while rendering increments both X and Y.
+        if (step_2007 || cycle[2:0] == 7 && (cycle < 256 || cycle >= 320 && cycle < 336)) begin
             loopy_v[4:0] <= loopy_v[4:0] + 1'd1;
             loopy_v[10] <= loopy_v[10] ^ (loopy_v[4:0] == 31);
         end
 
         // Vertical Increment
-        if (cycle == 251) begin
+        if (step_2007 || cycle == 255) begin
             loopy_v[14:12] <= loopy_v[14:12] + 1'd1;
             if (loopy_v[14:12] == 7) begin
                 if (loopy_v[9:5] == 29) begin
@@ -89,18 +109,21 @@ always @(posedge clk) if (ce) begin
             loopy_t[14] <= 0;
         end else begin
             loopy_t[7:0] <= din;
-            loopy_v <= {loopy_t[14:8], din};
+            v_delay <= 3;
         end
         ppu_address_latch <= !ppu_address_latch;
     end else if (read && ain == 2) begin
         ppu_address_latch <= 0; //Reset PPU address latch
-    end else if ((read || write) && ain == 7 && !is_rendering) begin
+    end else if (access_2007 && !is_rendering) begin
         // Increment address every time we accessed a reg
         loopy_v <= loopy_v + (ppu_incr ? 15'd32 : 15'd1);
     end
+    if (v_update)
+        loopy_v <= loopy_t;
 end
 
 assign loopy = loopy_v;
+assign t_high = loopy_t[11:8];
 assign fine_x_scroll = loopy_x;
 
 endmodule
@@ -108,6 +131,10 @@ endmodule
 
 // Generates the current scanline / cycle counters
 module ClockGen(
+    input scan_en,          // freeze, see savestate.sv
+    input scan_shift,       // shift the scan chain by one bit
+    input scan_in,
+    output scan_out,
     input clk,
     input ce,
     input reset,
@@ -126,6 +153,7 @@ module ClockGen(
 );
 
 reg even_frame_toggle = 0;
+assign scan_out = even_frame_toggle;
 
 // Dendy is 291 to 310
 reg [8:0] vblank_start_sl;
@@ -158,10 +186,11 @@ end
 assign at_last_cycle_group = (cycle[8:3] == 42);
 
 // Every second pre-render frame is only 340 cycles instead of 341.
-assign short_frame = end_of_line & skip_pixel;
+assign short_frame = at_last_cycle_group && cycle[2:0] == 3 && skip_pixel;
 
 wire skip_pixel = is_pre_render && ~even_frame_toggle && is_rendering && skip_en;
-assign end_of_line = at_last_cycle_group && (cycle[3:0] == (skip_pixel ? 3 : 4));
+// Dot 340 always ends the line, also when skip_pixel changes right after dot 339
+assign end_of_line = short_frame || at_last_cycle_group && cycle[2:0] == 4;
 
 // Confimed with Visual 2C02
 // All vblank clocked registers should have changed and be readable by cycle 1 of 241/261
@@ -174,7 +203,9 @@ assign is_vbe_sl = (scanline == vblank_end_sl);
 wire new_is_in_vblank = entering_vblank ? 1'b1 : exiting_vblank ? 1'b0 : is_in_vblank;
 
 // Set if the current line is line 0..239
-always @(posedge clk) if (reset) begin
+always @(posedge clk) if (scan_en) begin
+    if (scan_shift) {cycle, is_in_vblank} <= {scan_in, cycle, is_in_vblank} >> 1;
+end else if (reset) begin
     cycle <= 0;
     is_in_vblank <= 0;
 end else if (ce) begin
@@ -182,7 +213,9 @@ end else if (ce) begin
     is_in_vblank <= new_is_in_vblank;
 end
 
-always @(posedge clk) if (reset) begin
+always @(posedge clk) if (scan_en) begin
+    if (scan_shift) {scanline, is_pre_render, even_frame_toggle} <= {is_in_vblank, scanline, is_pre_render, even_frame_toggle} >> 1;
+end else if (reset) begin
     scanline <= 0;
     is_pre_render <= 0;
     even_frame_toggle <= 0; // Resets to 0, the first frame will always end with 341 pixels.
@@ -203,10 +236,11 @@ endmodule // ClockGen
 module Sprite(
     input clk,
     input ce,
-    input enable,
+    input enable,         // The X counter runs, also while rendering is off
+    input shift,          // The shift registers only run while rendering
+    input start,          // End of the line: start to count again
     input [3:0] load,
     input [26:0] load_in,
-    output [26:0] load_out,
     output [4:0] bits // Low 4 bits = pixel, high bit = prio
 );
 
@@ -214,53 +248,55 @@ reg [1:0] upper_color; // Upper 2 bits of color
 reg [7:0] x_coord;     // X coordinate where we want things
 reg [7:0] pix1, pix2;  // Shift registers, output when x_coord == 0
 reg aprio;             // Current prio
-wire active = (x_coord == 0);
+reg active;            // The counter has reached 0 and the sprite is drawn. If |start| is missing, it is drawn at once in the next line
 
 always @(posedge clk) if (ce) begin
-    if (enable) begin
-        if (!active) begin
-            // Decrease until x_coord is zero.
-            x_coord <= x_coord - 8'h01;
-        end else begin
-            pix1 <= pix1 >> 1;
-            pix2 <= pix2 >> 1;
-        end
+    if (enable && !active) begin
+        // Decrease until x_coord is zero.
+        x_coord <= x_coord - 8'h01;
+        if (x_coord == 8'h01) active <= 1;
     end
+    if (shift && active) begin
+        pix1 <= pix1 >> 1;
+        pix2 <= pix2 >> 1;
+    end
+    if (start) active <= (x_coord == 0);
     if (load[3]) pix1 <= load_in[26:19];
     if (load[2]) pix2 <= load_in[18:11];
     if (load[1]) x_coord <= load_in[10:3];
     if (load[0]) {upper_color, aprio} <= load_in[2:0];
 end
 assign bits = {aprio, upper_color, active && pix2[0], active && pix1[0]};
-assign load_out = {pix1, pix2, x_coord, upper_color, aprio};
 
 endmodule  // SpriteGen
 
 // This contains all 8 sprites. Will return the pixel value of the highest prioritized sprite.
-// When load is set, and clocked, load_in is loaded into sprite 7 and all others are shifted down.
+// When load is set, and clocked, load_in is loaded into sprite |index|.
 // Sprite 0 has highest prio.
 // 226 LUTs, 68 Slices
 module SpriteSet(
     input clk,
     input ce,              // Input clock
     input enable,          // Enable pixel generation
-    input [3:0] load,      // Which parts of the state to load/shift.
+    input shift,
+    input start,
+    input [3:0] load,      // Which parts of the state to load.
+    input [2:0] index,
     input [26:0] load_in,  // State to load with
     output [4:0] bits,     // Output bits
     output is_sprite0      // Set to true if sprite #0 was output
 );
 
-wire [26:0] load_out7, load_out6, load_out5, load_out4, load_out3, load_out2, load_out1, load_out0;
 wire [4:0] bits7, bits6, bits5, bits4, bits3, bits2, bits1, bits0;
 
-Sprite sprite7(clk, ce, enable, load, load_in,   load_out7, bits7);
-Sprite sprite6(clk, ce, enable, load, load_out7, load_out6, bits6);
-Sprite sprite5(clk, ce, enable, load, load_out6, load_out5, bits5);
-Sprite sprite4(clk, ce, enable, load, load_out5, load_out4, bits4);
-Sprite sprite3(clk, ce, enable, load, load_out4, load_out3, bits3);
-Sprite sprite2(clk, ce, enable, load, load_out3, load_out2, bits2);
-Sprite sprite1(clk, ce, enable, load, load_out2, load_out1, bits1);
-Sprite sprite0(clk, ce, enable, load, load_out1, load_out0, bits0);
+Sprite sprite7(clk, ce, enable, shift, start, index == 7 ? load : 4'd0, load_in, bits7);
+Sprite sprite6(clk, ce, enable, shift, start, index == 6 ? load : 4'd0, load_in, bits6);
+Sprite sprite5(clk, ce, enable, shift, start, index == 5 ? load : 4'd0, load_in, bits5);
+Sprite sprite4(clk, ce, enable, shift, start, index == 4 ? load : 4'd0, load_in, bits4);
+Sprite sprite3(clk, ce, enable, shift, start, index == 3 ? load : 4'd0, load_in, bits3);
+Sprite sprite2(clk, ce, enable, shift, start, index == 2 ? load : 4'd0, load_in, bits2);
+Sprite sprite1(clk, ce, enable, shift, start, index == 1 ? load : 4'd0, load_in, bits1);
+Sprite sprite0(clk, ce, enable, shift, start, index == 0 ? load : 4'd0, load_in, bits0);
 
 // Determine which sprite is visible on this pixel.
 assign bits =
@@ -278,6 +314,14 @@ assign is_sprite0 = bits0[1:0] != 0;
 endmodule  // SpriteSet
 
 module SpriteRAM(
+    input [7:0] state_addr,     // access to OAM while frozen
+    input [7:0] state_din,
+    input state_we,
+    output [7:0] state_dout,
+    input scan_en,          // freeze, see savestate.sv
+    input scan_shift,       // shift the scan chain by one bit
+    input scan_in,
+    output scan_out,
     input clk,
     input ce,
     input reset_line,          // OAM evaluator needs to be reset before processing is started.
@@ -292,123 +336,169 @@ module SpriteRAM(
     input [7:0] data_in,       // New value for oam or oam_ptr
     output reg spr_overflow,   // Set to true if we had more than 8 objects on a scan line. Reset when exiting vblank.
     output reg sprite0,        // True if sprite#0 is included on the scan line currently being painted.
+    input is_pre_render,       // No evaluation in this line, but the sprites are loaded
+    output [7:0] temp_data,    // Current value of temp ram
     input is_vbe               // Last line before pre-render
 );
 
 reg [7:0] sprtemp[0:31];   // Sprite Temporary Memory. 32 bytes.
 reg [7:0] oam_ptr;         // Pointer into oam_ptr.
-reg [2:0] p;               // Upper 3 bits of pointer into temp, the lower bits are oam_ptr[1:0].
+reg [2:0] p;               // Upper 3 bits of the pointer into temp
+reg [1:0] p_low;           // Lower 2 bits. Not in the scan chain, like temp_full
+reg temp_full;             // The pointer into temp has wrapped, and stays at 0 until it is reset
 reg [1:0] state;           // Current state machine state
 reg [7:0] oam[256];        // Sprite OAM. 256 bytes.
 reg [7:0] oam_data;
 
 // Compute the current address we read/write in sprtemp.
-reg [4:0] sprtemp_ptr;
+// This is a counter that stops while rendering is off, see AccuracyCoin "Misaligned OAM2 Address".
+wire [4:0] sprtemp_ptr = {p, p_low};
 
 // Check if the current Y coordinate is inside.
 wire [8:0] spr_y_coord = scanline - {1'b0, oam_data};
 wire spr_is_inside = (spr_y_coord[8:4] == 0) && (obj_size || spr_y_coord[3] == 0);
 reg [7:0] new_oam_ptr;     // [wire] New value for oam ptr
-reg [1:0] oam_inc;         // [wire] How much to increment oam ptr
+reg [1:0] copied;          // Bytes copied of the current sprite. Not in the scan chain, only used in lines 0-239
 reg sprite0_curr;          // If sprite0 is included on the line being processed.
-reg oam_wrapped;           // [wire] if new_oam or new_p wrapped.
+reg oam_wrapped;           // [wire] if new_oam_ptr wrapped.
 reg overflow;
 
 wire [7:0] sprtemp_data = sprtemp[sprtemp_ptr];
-always @*  begin
-    // Compute address to read/write in temp sprite ram
-    casez({cycle[8], cycle[2]})
-    2'b0_?: sprtemp_ptr = {p, oam_ptr[1:0]};
-    2'b1_0: sprtemp_ptr = {cycle[5:3], cycle[1:0]}; // 1-4. Read Y, Tile, Attribs
-    2'b1_1: sprtemp_ptr = {cycle[5:3], 2'b11};      // 5-8. Keep reading X.
-    endcase
-end
+wire clearing = cycle[8:6] == 0;       // Cycle 0-63: fill the temp ram with FF
 
 always @* begin
     // Compute value to return to cpu through $2004. And also the value that gets written to temp sprite ram.
-    casez({sprites_enabled, cycle[8], cycle[6], state, oam_ptr[1:0]})
-        7'b1_10_??_??: oam_bus = sprtemp_data;                 // At cycle 256-319 we output what's in sprite temp ram
-        7'b1_??_00_??: oam_bus = 8'b11111111;                  // On the first 64 cycles (while inside state 0), we output 0xFF.
-        7'b1_??_01_00: oam_bus = {4'b0000, spr_y_coord[3:0]};  // Y coord that will get written to temp ram.
-        7'b?_??_??_10: oam_bus = {oam_data[7:5], 3'b000, oam_data[1:0]}; // Bits 2-4 of attrib are always zero when reading oam.
-        default:       oam_bus = oam_data;                     // Default to outputting from oam.
-    endcase
+    if (sprites_enabled && (cycle[8] || !clearing && cycle[0] && state[1]))
+        oam_bus = sprtemp_data;                 // While loading the sprites, and every second cycle when temp ram is not written any more
+    else if (sprites_enabled && clearing)
+        oam_bus = 8'b11111111;
+    else if (oam_ptr[1:0] == 2)
+        oam_bus = {oam_data[7:5], 3'b000, oam_data[1:0]}; // Bits 2-4 of attrib are always zero when reading oam.
+    else
+        oam_bus = oam_data;
 end
 
+// One step of the sprite evaluation, on every second cycle from 65 to 255. The first sprite is the one at oam_ptr. If that is
+// not a multiple of 4, the following sprites are read from wrong places too, until one is not in range.
+// This is done like in the real PPU, see AccuracyCoin "Arbitrary Sprite Zero" and "Misaligned OAM behavior".
+wire evaluating = sprites_enabled && ~is_pre_render && ~cycle[8] && ~clearing && (state[0] || state[1]);
+wire copying = copied != 0 || spr_is_inside;
+// The pointer into temp ram: 0-31 while clearing, then the bytes that are copied, then Y, tile, attributes, 5 times X of each sprite
+wire temp_step = clearing ? cycle[0] :
+                 cycle[8] ? ~cycle[6] && (cycle[2:0] < 3 || cycle[2:0] == 7) :
+                 evaluating && cycle[0] && state == 2'b01 && copying;
 always @* begin
-    // Compute incremented oam counters
-    casez ({oam_load, state, oam_ptr[1:0]})
-        5'b1_??_??: oam_inc = {oam_ptr[1:0] == 3, 1'b1};       // Always increment by 1 when writing to oam.
-        5'b0_00_??: oam_inc = 2'b01;                           // State 0: On the the first 64 cycles we fill temp ram with 0xFF, increment low bits.
-        5'b0_01_00: oam_inc = {!spr_is_inside, spr_is_inside}; // State 1: Copy Y coordinate and increment oam by 1 if it's inside, otherwise 4.
-        5'b0_01_??: oam_inc = {oam_ptr[1:0] == 3, 1'b1};       // State 1: Copy remaining 3 bytes of the oam.
-        // State 3: We've had more than 8 sprites. Set overflow flag if we found a sprite that overflowed.
-        // NES BUG: It increments both low and high counters.
-        5'b0_11_??: oam_inc = 2'b11;
-        // While in the final state, keep incrementing the low bits only until they're zero.
-        5'b0_10_??: oam_inc = {1'b0, oam_ptr[1:0] != 0};
-    endcase
+    {oam_wrapped, new_oam_ptr} = {1'b0, oam_ptr};
+    if (oam_load)           // no write while rendering, but a jump to the next sprite
+        new_oam_ptr = sprites_enabled ? {oam_ptr[7:2] + 6'd1, 2'b00} : oam_ptr + 8'd1;
+    else if (evaluating) begin
+        if (state == 2'b10 || !copying)     // next sprite. NES BUG: after 8 sprites it also increments the low bits
+            {oam_wrapped, new_oam_ptr} = {{1'b0, oam_ptr[7:2]} + 7'd1, state == 2'b11 ? oam_ptr[1:0] + 2'd1 : 2'b00};
+        else begin                          // next byte
+            {oam_wrapped, new_oam_ptr} = {1'b0, oam_ptr} + 9'd1;
+            if (state == 2'b01 && copied == 3 && !spr_is_inside || state == 2'b11 && copied == 3)
+                new_oam_ptr[1:0] = 2'b00;   // the X position is compared with the scanline too. In state 3 this always happens
+        end
+    end
+end
 
-    new_oam_ptr[1:0] = oam_ptr[1:0] + {1'b0, oam_inc[0]};
-    {oam_wrapped, new_oam_ptr[7:2]} = {1'b0, oam_ptr[7:2]} + {6'b0, oam_inc[1]};
+// When rendering starts and the pointer into temp ram is not 0, because rendering was switched off within a line, the PPU
+// selects two rows of the OAM at once: the 8 bytes of the row at oam_ptr are copied to the row with the number in the
+// pointer. See AccuracyCoin "OAM Corruption". Not in the scan chain, it only takes 4 dots at the start of a line.
+reg was_enabled;
+reg [4:0] copy_ctr;     // bit 4: active, 3-1: byte, 0: write
+reg [4:0] copy_row;
+always @(posedge clk) if (scan_en) begin
+    was_enabled <= 0;
+    copy_ctr <= 0;
+end else begin
+    if (ce) was_enabled <= sprites_enabled;
+    if (copy_ctr[4])
+        copy_ctr <= copy_ctr + 1'd1;
+    else if (ce && sprites_enabled && !was_enabled && clearing && !temp_full && sprtemp_ptr != 0) begin
+        copy_ctr <= 5'b10000;
+        copy_row <= sprtemp_ptr;
+    end
 end
 
 wire [7:0] oam_ptr_tmp = oam_ptr_load ? data_in : new_oam_ptr;
-wire [7:0] oam_addr = reset_line ? 8'd0 : oam_ptr_tmp;
+// The PPU keeps oam_ptr at 0 while it loads the sprites
+wire oam_ptr_clear = sprites_enabled && cycle[8] && ~cycle[6];
+wire [7:0] oam_addr = scan_en ? state_addr : copy_ctr[4] ? {oam_ptr[7:3], copy_ctr[3:1]} : oam_ptr_clear ? 8'd0 : oam_ptr_tmp;
 reg  [7:0] oam_dout;
 
 always @(posedge clk) oam_dout <= oam[oam_addr];
+assign state_dout = oam_dout;
 
-always @(posedge clk) if (ce) begin
+// Some bits of the OAM are hardwired to zero.
+wire [7:0] oam_din = (oam_ptr & 3) == 2 ? data_in & 8'hE3 : data_in;
 
-    // Some bits of the OAM are hardwired to zero.
-    if (oam_load) begin
-        oam[oam_ptr] <= (oam_ptr & 3) == 2 ? data_in & 8'hE3: data_in;
-        oam_data <= (oam_ptr & 3) == 2 ? data_in & 8'hE3: data_in;
-    end
+always @(posedge clk)
+    if (scan_en ? state_we : copy_ctr[4] ? copy_ctr[0] : ce && oam_load && ~sprites_enabled)
+        oam[scan_en ? state_addr : copy_ctr[4] ? {copy_row, copy_ctr[3:1]} : oam_ptr] <= scan_en ? state_din : copy_ctr[4] ? oam_dout : oam_din;
+
+assign scan_out = sprite0;
+assign temp_data = sprtemp_data;
+
+always @(posedge clk) if (scan_en) begin
+    if (scan_shift) {oam_ptr, p, state, oam_data, sprite0_curr, overflow, spr_overflow, sprite0} <= {scan_in, oam_ptr, p, state, oam_data, sprite0_curr, overflow, spr_overflow, sprite0} >> 1;
+    if (scan_shift) {copied, p_low, temp_full} <= 1;    // temp_full: no row copy after loading a state
+end else if (ce) begin
+
+    if (oam_load)
+        oam_data <= oam_din;
 
     if((cycle[0] && sprites_enabled) || oam_load || oam_ptr_load) begin
         oam_ptr <= oam_ptr_tmp;
         oam_data <= oam_dout;
     end
+    if (oam_ptr_clear)
+        oam_ptr <= 0;
     // Set overflow flag?
-    if (sprites_enabled && state == 2'b11 && spr_is_inside)
+    if (evaluating && state == 2'b11 && copied == 0 && spr_is_inside)
         overflow <= 1;
 
     // XXX: This delay is nessisary probably because the OAM handling is a cycle early
     spr_overflow <= overflow;
 
     // Remember if sprite0 is included on the scanline, needed for hit test later.
-    sprite0_curr <= (state == 2'b01 && oam_ptr[7:2] == 0 && spr_is_inside || sprite0_curr);
+    // The PPU takes the first sprite that it looks at as sprite 0, also if oam_ptr did not start at 0.
+    // The pre-render line keeps the result of line 239.
+    if (evaluating && cycle == 65)
+        sprite0_curr <= spr_is_inside;
 
-    // Always writing to temp ram while we're in state 0 or 1.
-    // Only write during rendering and sprite evaluation cycles (0-255)
-    if (sprites_enabled && ~cycle[8] && !state[1]) sprtemp[sprtemp_ptr] <= oam_bus;
+    // Write to temp ram while clearing, and in state 1
+    if (sprites_enabled && ~is_pre_render && cycle[0] && (clearing || evaluating && state == 2'b01)) sprtemp[sprtemp_ptr] <= oam_bus;
+
+    if (sprites_enabled) begin
+        if (cycle == 63 || cycle == 255 || cycle == 338)
+            {temp_full, p, p_low} <= 0;
+        else if (temp_step && !temp_full)
+            {temp_full, p, p_low} <= {1'b0, p, p_low} + 1'd1;
+    end
 
     // Update state machine on every second cycle.
-    if (cycle[0]) begin
-        // Increment p whenever oam_ptr carries in state 0 or 1.
-        if (!state[1] && oam_ptr[1:0] == 2'b11) p <= p + 1'd1;
-        // Set sprite0 if sprite1 was included on the scan line
-        casez({state, (p == 7) && (oam_ptr[1:0] == 2'b11), oam_wrapped})
-        4'b00_0_?: state <= 2'b00;  // State #0: Keep filling
-        4'b00_1_?: state <= 2'b01;  // State #0: Until we filled 64 items.
-        4'b01_?_1: state <= 2'b10;  // State #1: Goto State 2 if processed all OAM
-        4'b01_1_0: state <= 2'b11;  // State #1: Goto State 3 if we found 8 sprites
-        4'b01_0_0: state <= 2'b01;  // State #1: Keep comparing Y coordinates.
-        4'b11_?_1: state <= 2'b10;  // State #3: Goto State 2 if processed all OAM
-        4'b11_?_0: state <= 2'b11;  // State #3: Keep comparing Y coordinates
-        4'b10_?_?: state <= 2'b10;  // Stuck in state 2.
-        endcase
+    if (cycle == 63) begin
+        state <= 2'b01;                         // State 1: look for up to 8 sprites
+        copied <= 0;
+    end
+    if (cycle[0] && evaluating) begin
+        if (!state[1] || state[0]) if (copying) begin
+            copied <= copied + 1'd1;
+            if (copied == 3 && state == 2'b11)
+                state <= 2'b10;                 // State 3: look for a 9th sprite. State 2: done
+            else if (state == 2'b01 && sprtemp_ptr == 31)
+                state <= 2'b11;
+        end
+        if (oam_wrapped)
+            state <= 2'b10;
     end
     if (reset_line) begin
         state <= 0;
-        p <= 0;
-        oam_ptr <= 0;
-        oam_data <= oam_dout;
-        sprite0_curr <= 0;
-        sprite0 <= sprite0_curr;
+        copied <= 0;
     end
+    if (sprites_enabled && cycle == 255)
+        sprite0 <= sprite0_curr;
     if (cycle == 340 && is_vbe) begin// Confirmed with visual 2C02. Effective by Line 261, pixel 1, but visible on 0.
         overflow <= 0;
         spr_overflow <= 0;
@@ -427,6 +517,7 @@ module SpriteAddressGen(
     input enabled,          // If unset, |load| will be all zeros.
     input obj_size,         // 0: Sprite Height 8, 1: Sprite Height 16.
     input obj_patt,         // Object pattern table selection
+    input [8:0] line,       // Current scan line
     input [2:0] cycle,      // Current load cycle. At #4, first bitmap byte is loaded. At #6, second bitmap byte is.
     input [7:0] temp,       // Input temp data from SpriteTemp. #0 = Y Coord, #1 = Tile, #2 = Attribs, #3 = X Coord
     output [12:0] vram_addr,// Low bits of address in VRAM that we'd like to read.
@@ -444,7 +535,8 @@ wire load_attr = (cycle == 2) && enabled;
 wire load_x =    (cycle == 3) && enabled;
 wire load_pix1 = (cycle == 5) && enabled;
 wire load_pix2 = (cycle == 7) && enabled;
-reg dummy_sprite; // Set if attrib indicates the sprite is invalid.
+reg dummy_sprite; // Set if the sprite is not in this line.
+wire [8:0] y = line - {1'b0, temp};
 
 // Flip incoming vram data based on flipx. Zero out the sprite if it's invalid. The bits are already flipped once.
 wire [7:0] vram_f =
@@ -465,9 +557,12 @@ assign load_in = {vram_f, vram_f, temp, temp[1:0], temp[5]};
 assign vram_addr = {obj_size ? temp_tile[0] : obj_patt,
                                         temp_tile[7:1], obj_size ? y_f[3] : temp_tile[0], cycle[1], y_f[2:0] };
 always @(posedge clk) if (ce) begin
-    if (load_y) temp_y <= temp[3:0];
+    if (load_y) begin
+        temp_y <= y[3:0];
+        dummy_sprite <= y[8:4] != 0 || !obj_size && y[3];
+    end
     if (load_tile) temp_tile <= temp;
-    if (load_attr) {flip_y, flip_x, dummy_sprite} <= {temp[7:6], temp[4]};
+    if (load_attr) {flip_y, flip_x} <= temp[7:6];
 end
 
 endmodule  // SpriteAddressGen
@@ -476,6 +571,7 @@ module BgPainter(
     input clk,
     input ce,
     input enable,             // Shift registers activated
+    input fetch,              // Rendering
     input [2:0] cycle,
     input [2:0] fine_x_scroll,
     input [14:0] loopy,
@@ -504,7 +600,7 @@ initial begin
 end
 
 always @(posedge clk) if (ce) begin
-    case (cycle[2:0])
+    if (fetch) case (cycle[2:0])
         1: current_name_table <= vram_data;
         3: current_attribute_table <=
             (!loopy[1] && !loopy[6]) ? vram_data[1:0] :
@@ -517,8 +613,9 @@ always @(posedge clk) if (ce) begin
     endcase
 
     if (enable) begin
-        playfield_pipe_1[14:0] <= playfield_pipe_1[15:1];
-        playfield_pipe_2[14:0] <= playfield_pipe_2[15:1];
+        // Without a load (rendering off for a few dots) the PPU shifts in 0 and 1
+        playfield_pipe_1 <= {1'b0, playfield_pipe_1[15:1]};
+        playfield_pipe_2 <= {1'b1, playfield_pipe_2[15:1]};
         playfield_pipe_3[7:0] <= playfield_pipe_3[8:1];
         playfield_pipe_4[7:0] <= playfield_pipe_4[8:1];
         // Load the new values into the shift registers at the last pixel.
@@ -592,6 +689,16 @@ end
 endmodule  // PaletteRam
 
 module PPU(
+    input [7:0] state_addr,     // access to OAM and palette while frozen
+    input [7:0] state_din,
+    input state_we_oam,
+    input state_we_pal,
+    output [7:0] state_dout_oam,
+    output [5:0] state_dout_pal,
+    input scan_en,          // freeze, see savestate.sv
+    input scan_shift,       // shift the scan chain by one bit
+    input scan_in,
+    output scan_out,
     input         clk,
     input         ce,
     input         reset,            // input clock  21.48 MHz / 4. 1 clock cycle = 1 pixel
@@ -639,6 +746,11 @@ initial begin
     emphasis = 0;
 end
 
+// Scan chain for save states. The NES is only frozen in vertical blank. These are not included, because they are loaded
+// again before they are used: SpriteSet, SpriteAddressGen, BgPainter, sprtemp and oam_dout in SpriteRAM.
+// OAM and palette RAM are memories, and are not in the chain.
+wire [2:0] scan;
+
 reg nmi_occured;         // True if NMI has occured but not cleared.
 reg [7:0] vram_latch;
 
@@ -651,14 +763,16 @@ wire entering_vblank;     //
 wire is_pre_render_line;  // True while we're on the pre render scanline
 
 // Confirmed in Visual 2C02, rendering enabled is latched from bck_enable and spr_enable,
-// which are themselves registers. Therefor, there is one extra cycle of delay.
+// which are themselves registers. A write to $2001 switches rendering 3 dots after the first dot of the CPU cycle.
 reg rendering_enabled;
+reg rendering_next;     // Not in the scan chain, follows it while frozen
 
 // 2C02 has an "is_vblank" flag that is true from pixel 0 of line 241 to pixel 0 of line 0;
 wire is_rendering = rendering_enabled && (scanline < 240 || is_pre_render_line);
 wire is_vbe_sl;
 
 ClockGen clock(
+    .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan[0]),
     .clk                 (clk),
     .ce                  (ce),
     .reset               (reset),
@@ -676,26 +790,45 @@ ClockGen clock(
     .is_vbe_sl           (is_vbe_sl)
 );
 
+// The PPU ignores a read of $2007 in the CPU cycle right after another one, and leaves its data on the bus.
+// Not in the scan chain, it only lasts for 5 dots.
+reg [2:0] read_2007_ctr;
+wire ignore_2007 = (ain == 7) && read_2007_ctr != 0;
+wire vram_r_ppudata = read && (ain == 7) && ~ignore_2007;
+always @(posedge clk) if (scan_en) begin
+    if (scan_shift) read_2007_ctr <= 0;
+end else if (ce)
+    read_2007_ctr <= vram_r_ppudata ? 3'd5 : read_2007_ctr != 0 ? read_2007_ctr - 1'd1 : 3'd0;
+
 // The loopy module handles updating of the loopy address
 wire [14:0] loopy;
 wire [2:0] fine_x_scroll;
+wire [3:0] loopy_t_high;     // The upper bits that a write to $2006 will set
+wire loopy_v_update;
 
 LoopyGen loopy0(
+    .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan[0]), .scan_out(scan[1]),
     .clk           (clk),
     .ce            (ce),
     .is_rendering  (is_rendering),
     .ain           (ain),
     .din           (din),
-    .read          (read),
+    .read          (read && ~ignore_2007),
     .write         (write),
+    .read_2007_done (read_2007_ctr == 1),
     .is_pre_render (is_pre_render_line),
     .cycle         (cycle),
     .loopy         (loopy),
+    .t_high        (loopy_t_high),
+    .v_update      (loopy_v_update),
     .fine_x_scroll (fine_x_scroll)
 );
 
 // Set to true if the current ppu_addr pointer points into palette ram.
 wire is_pal_address = (loopy[13:8] == 6'b111111);
+
+// The cycles that fetch background tiles. In the others, the PPU reads the name table twice and no attributes.
+wire bg_fetch = !cycle[8] || cycle[6] && !at_last_cycle_group;
 
 // Paints background
 wire [7:0] bg_name_table;
@@ -704,7 +837,8 @@ wire [3:0] bg_pixel_noblank;
 BgPainter bg_painter(
     .clk           (clk),
     .ce            (ce),
-    .enable        (!at_last_cycle_group),
+    .enable        (is_rendering && bg_fetch),
+    .fetch         (is_rendering),
     .cycle         (cycle[2:0]),
     .fine_x_scroll (fine_x_scroll),
     .loopy         (loopy),
@@ -728,11 +862,13 @@ always_comb begin
             before_line = 1'b1;
 end
 
-wire [7:0] oam_bus;
+wire [7:0] oam_bus, temp_data;
 wire sprite_overflow;
 wire obj0_on_line; // True if sprite#0 is included on the current line
 
 SpriteRAM sprite_ram(
+    .state_addr(state_addr), .state_din(state_din), .state_we(state_we_oam), .state_dout(state_dout_oam),
+    .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan[1]), .scan_out(scan[2]),
     .clk             (clk),
     .ce              (ce),
     .reset_line      (before_line),         // Condition for resetting the sprite line state.
@@ -747,6 +883,8 @@ SpriteRAM sprite_ram(
     .data_in         (din),
     .spr_overflow    (sprite_overflow),
     .sprite0         (obj0_on_line),
+    .is_pre_render   (is_pre_render_line),
+    .temp_data       (temp_data),
     .is_vbe          (is_vbe_sl)
 );
 
@@ -761,16 +899,21 @@ wire [26:0] spriteset_load_in; // Bits to load into SpriteSet
 SpriteAddressGen address_gen(
     .clk       (clk),
     .ce        (ce),
-    .enabled   (cycle[8] && !cycle[6]),  // Load sprites between 256..319
+    .enabled   (is_rendering && cycle[8] && !cycle[6]),  // Load sprites between 256..319
+    .line      (is_pre_render_line ? (sys_type == 0 || sys_type == 3 ? 9'd5 : 9'd55) : scanline), // The lower 8 bits of line 261 (311)
     .obj_size  (obj_size),
     .obj_patt  (obj_patt),               // Object size and pattern table
     .cycle     (cycle[2:0]),             // Cycle counter
-    .temp      (oam_bus),                // Info from temp buffer.
+    .temp      (temp_data),              // Info from temp buffer.
     .vram_addr (sprite_vram_addr),       // [out] VRAM Address that we want data from
     .vram_data (vram_din),               // [in] Data at the specified address
     .load      (spriteset_load),
     .load_in   (spriteset_load_in)       // Which parts of SpriteGen to load
 );
+
+// The counters start after the last dot of the line, or one dot later if the pre-render line is one dot shorter
+reg [1:0] sprite_start;
+always @(posedge clk) if (ce) sprite_start <= {sprite_start[0], is_rendering && cycle == 338};
 
 // Between 0..255 (256 cycles), draws pixels.
 // Between 256..319 (64 cycles), will be populated for next line
@@ -778,7 +921,10 @@ SpriteSet sprite_gen(
     .clk        (clk),
     .ce         (ce),
     .enable     (!cycle[8]),
+    .shift      (!cycle[8] && is_rendering),
+    .start      (sprite_start[1]),
     .load       (spriteset_load),
+    .index      (cycle[5:3]),
     .load_in    (spriteset_load_in),
     .bits       (obj_pixel_noblank),
     .is_sprite0 (is_obj0_pixel)
@@ -789,8 +935,12 @@ wire show_obj_on_pixel = (object_clip || (cycle[7:3] != 0)) && enable_objects;
 wire [4:0] obj_pixel = {obj_pixel_noblank[4:2], show_obj_on_pixel ? obj_pixel_noblank[1:0] : 2'b00};
 
 reg sprite0_hit_bg;            // True if sprite#0 has collided with the BG in the last frame.
-always @(posedge clk) if (ce) begin
-    rendering_enabled <= (enable_objects | enable_playfield);
+always @(posedge clk) if (scan_en) begin
+    if (scan_shift) {rendering_enabled, sprite0_hit_bg} <= {scan[2], rendering_enabled, sprite0_hit_bg} >> 1;
+    rendering_next <= enable_objects | enable_playfield;
+end else if (ce) begin
+    rendering_next <= enable_objects | enable_playfield;
+    rendering_enabled <= rendering_next;
     if (cycle == 340 && is_vbe_sl) // confirmed with visual 2C02 (261, 1);
         sprite0_hit_bg <= 0;
     else if (
@@ -819,17 +969,25 @@ PixelMuxer pixel_muxer(
 );
 
 // Compute the value to put on the VRAM address bus
-assign vram_a =
-    !is_rendering         ? loopy[13:0] :                                            // VRAM
-    (cycle[2:1] == 0)     ? {2'b10, loopy[11:0]} :                                   // Name table
-    (cycle[2:1] == 1)     ? {2'b10, loopy[11:10], 4'b1111, loopy[9:7], loopy[4:2]} : // Attribute table
+// A read takes 2 dots: the lower 8 bits of the address are set up in the first one, and share their pins with the data.
+// When $2006 changes the address between them, only the upper bits are new.
+wire [11:8] vram_high = loopy_v_update && !cycle[0] ? loopy_t_high : loopy[11:8];
+// When the read for $2007 falls into the first dot, the lower bits are the data of the last read.
+wire ppudata_read = is_rendering && read_2007_ctr == 1;
+reg [7:0] last_data;
+always @(posedge clk) if (ce) last_data <= vram_din;
+
+wire [13:0] fetch_a =
+    (cycle[2:1] == 0 || cycle[2:1] == 1 && !bg_fetch) ? {2'b10, vram_high, loopy[7:0]} :  // Name table
+    (cycle[2:1] == 1)     ? {2'b10, vram_high[11:10], 4'b1111, loopy[9:7], loopy[4:2]} :  // Attribute table
     cycle[8] && !cycle[6] ? {1'b0, sprite_vram_addr} :
-    {1'b0, bg_patt, bg_name_table, cycle[1], loopy[14:12]};                          // Pattern table bitmap #0, #1
+    {1'b0, bg_patt, bg_name_table, cycle[1], loopy[14:12]};                               // Pattern table bitmap #0, #1
+
+assign vram_a = !is_rendering ? loopy[13:0] : {fetch_a[13:8], ppudata_read && !cycle[0] ? last_data : fetch_a[7:0]};
 
 // Read from VRAM, either when user requested a manual read, or when we're generating pixels.
-wire vram_r_ppudata = read && (ain == 7);
 
-assign vram_r = vram_r_ppudata || is_rendering && cycle[0] == 0 && !end_of_line;
+assign vram_r = is_rendering ? cycle[0] == 0 && !end_of_line : vram_r_ppudata;
 
 // Write to VRAM?
 assign vram_w = write && (ain == 7) && !is_pal_address && !is_rendering;
@@ -841,12 +999,13 @@ wire [4:0] pram_addr = is_rendering ?
 
 PaletteRam palette_ram(
     .clk   (clk),
-    .ce    (ce),
-    .addr  (pram_addr), // Read addr
-    .din   (din[5:0]),  // Value to write
+    .ce    (scan_en || ce),
+    .addr  (scan_en ? state_addr[4:0] : pram_addr), // Read addr
+    .din   (scan_en ? state_din[5:0] : din[5:0]),   // Value to write
     .dout  (color2),    // Output color
-    .write (write && (ain == 7) && is_pal_address) // Condition for writing
+    .write (scan_en ? state_we_pal : write && (ain == 7) && is_pal_address) // Condition for writing
 );
+assign state_dout_pal = color2;
 
 // PAL/Dendy masks scanline 0 and 2 pixels on each side with black.
 wire pal_mask = ~|scanline || cycle < 2 || cycle > 253;
@@ -857,7 +1016,11 @@ wire clear_nmi = (exiting_vblank | (read && ain == 2));
 wire set_nmi = entering_vblank & ~clear_nmi;
 
 always @(posedge clk)
-if (ce) begin
+if (scan_en) begin
+    if (scan_shift) {obj_patt, bg_patt, obj_size, vbl_enable, grayscale, playfield_clip, object_clip, enable_playfield,
+        enable_objects, emphasis, nmi_occured} <= {sprite0_hit_bg, obj_patt, bg_patt, obj_size, vbl_enable, grayscale, playfield_clip, object_clip, enable_playfield,
+        enable_objects, emphasis, nmi_occured} >> 1;
+end else if (ce) begin
     if (reset) begin
         {obj_patt, bg_patt, obj_size, vbl_enable} <= 0; // 2000 resets to 0
         {grayscale, playfield_clip, object_clip, enable_playfield, enable_objects, emphasis} <= 0; // 2001 resets to 0
@@ -894,8 +1057,11 @@ assign nmi = nmi_occured && vbl_enable;
 // One cycle after vram_r was asserted, the value
 // is available on the bus.
 reg vram_read_delayed;
-always @(posedge clk) if (ce) begin
-    if (vram_read_delayed)
+always @(posedge clk) if (scan_en) begin
+    if (scan_shift) {vram_latch, vram_read_delayed} <= {nmi_occured, vram_latch, vram_read_delayed} >> 1;
+end else if (ce) begin
+    // While rendering, the PPU gets what it reads for the picture 4 dots after the CPU cycle
+    if (is_rendering ? read_2007_ctr == 1 : vram_read_delayed)
         vram_latch <= vram_din;
     vram_read_delayed <= vram_r_ppudata;
 end
@@ -911,7 +1077,15 @@ reg [23:0] decay_low;
 
 reg refresh_high, refresh_low;
 
-always @(posedge clk) begin
+assign scan_out = latched_dout[0];
+
+always @(posedge clk) if (scan_en) begin
+    if (scan_shift) begin
+        latched_dout <= {vram_read_delayed, latched_dout} >> 1;
+        refresh_high <= 1;      // restart the decay timers instead of saving them. Not in the short stop for HDMI in every picture
+        refresh_low <= 1;
+    end
+end else begin
     if (refresh_high) begin
         decay_high <= 3221590; // aprox 600ms decay rate
         refresh_high <= 0;
@@ -949,7 +1123,8 @@ always @(posedge clk) begin
                     refresh_low <= 1'b1;
                 end
 
-                7: if (is_pal_address) begin
+                7: if (ignore_2007) begin
+                    end else if (is_pal_address) begin
                         latched_dout <= {latched_dout[7:6], color};
                         refresh_low <= 1'b1;
                     end else begin

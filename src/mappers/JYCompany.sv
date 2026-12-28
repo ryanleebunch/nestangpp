@@ -1,6 +1,10 @@
 // J. Y. Company mappers
 
 module multiplier (
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input clk,
 	input ce,
 	input start,
@@ -17,8 +21,12 @@ assign p = product;
 assign done = bindex[8];
   
 
+assign scan_out = bindex[0];
+
 always @(posedge clk) begin
-    if (start && ce) begin
+    if (scan_en) begin
+		if (scan_shift) {shift_a, product, bindex} <= {scan_in, shift_a, product, bindex} >> 1;
+    end else if (start && ce) begin
 		bindex <= 9'd1 << 1;
 		product <= {8'h00, b[0] ? a : 8'h00};
 		shift_a <= 16'(a) << 1;
@@ -33,6 +41,10 @@ endmodule
 
 
 module JYCompany(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -118,8 +130,15 @@ reg [7:0] irq_count;
 reg [7:0] irq_xor;
 reg [7:0] irq_mode;
 
-// Handle IO register writes
-always @(posedge clk) begin
+wire scan_out_mp;
+assign scan_out = chr_latch[0];
+
+// Handle IO register writes. The bits that are not used are not in the scan chain
+always @(posedge clk) if (scan_en) begin
+	if (scan_shift)
+		{prg_bank[0][6:0], prg_bank[1][6:0], prg_bank[2][6:0], prg_bank[3][6:0], chr_bank[0][12:0], chr_bank[1][12:0], chr_bank[2][12:0], chr_bank[3][12:0], chr_bank[4][12:0], chr_bank[5][12:0], chr_bank[6][12:0], chr_bank[7][12:0], name_bank[0][12:0], name_bank[1][12:0], name_bank[2][12:0], name_bank[3][12:0], outer_bank, ppu_conf[7:6], bank_mode, mirroring, multiply_start, multiplier_1, multiplier_2, accum, accumtest, old_a12, irq_enable, irq_pending, irq_en, irq_dis, irq_prescalar, irq_count, irq_xor, irq_mode} <=
+			{scan_in, prg_bank[0][6:0], prg_bank[1][6:0], prg_bank[2][6:0], prg_bank[3][6:0], chr_bank[0][12:0], chr_bank[1][12:0], chr_bank[2][12:0], chr_bank[3][12:0], chr_bank[4][12:0], chr_bank[5][12:0], chr_bank[6][12:0], chr_bank[7][12:0], name_bank[0][12:0], name_bank[1][12:0], name_bank[2][12:0], name_bank[3][12:0], outer_bank, ppu_conf[7:6], bank_mode, mirroring, multiply_start, multiplier_1, multiplier_2, accum, accumtest, old_a12, irq_enable, irq_pending, irq_en, irq_dis, irq_prescalar, irq_count, irq_xor, irq_mode} >> 1;
+end else begin
 	if (!enable)
 		//Something needs to reset E000-FFFF to last bank
 		// Could be bank_mode[2] = 0 or prg_bank[3] = FF
@@ -189,6 +208,7 @@ end
 
 
 multiplier mp(
+  .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(irq_mode[0]), .scan_out(scan_out_mp),
   .clk(clk),
   .ce(ce),
   .start(multiply_start),
@@ -248,7 +268,11 @@ assign prg_allow = (prg_ain >= 16'h6000) && (prg_ram ? ram_support : !prg_write)
 reg [1:0] chr_latch;
 // latch is set to 0 when the PPU reads from $0FD8-$0FDF/$1FD8-$1FDF and to 1 when the PPU reads from $0FE8-$0FEF/$1FE8-$1FEF.
 always @(posedge clk)
-if (~enable)
+if (scan_en) begin
+	if (scan_shift)
+		{chr_latch} <=
+			{scan_out_mp, chr_latch} >> 1;
+end else if (~enable)
 	chr_latch <= 2'b00;
 else if (ppu_ce && chr_read) begin
 	chr_latch[chr_ain[12]] <= outer_bank[7] && (((chr_ain & 14'h2ff8) == 14'h0fd8) ? 1'd0 : ((chr_ain & 14'h2ff8) == 14'h0fe8) ? 1'd1 : chr_latch[chr_ain[12]]);

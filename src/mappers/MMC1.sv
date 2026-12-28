@@ -2,6 +2,10 @@
 
 // If vram_ce is set, {vram_a10, chr_aout[9:0]} are used to access the NES internal VRAM instead.
 module MMC1(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -74,6 +78,8 @@ reg [4:0] prg_bank;
 
 reg delay_ctrl;	// used to prevent fast-write to the control register
 
+assign scan_out = delay_ctrl;
+
 wire [2:0] prg_size = flags[10:8];
 
 // Update shift register
@@ -85,6 +91,10 @@ always @(posedge clk)
 		chr_bank_1 <= 0;
 		prg_bank <= 5'b00000;
 		delay_ctrl <= 0;
+	end else if (scan_en) begin
+		if (scan_shift)
+			{shift, control, chr_bank_0, chr_bank_1, prg_bank, delay_ctrl} <=
+				{scan_in, shift, control, chr_bank_0, chr_bank_1, prg_bank, delay_ctrl} >> 1;
 	end else if (ce) begin
 		if (!prg_write)
 			delay_ctrl <= 1'b0;
@@ -162,6 +172,7 @@ endmodule
 
 // #105 - NES-EVENT. Retrofits an MMC1 with lots of extra logic.
 module NesEvent(
+	input        scan_en,     // freeze. No save states
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -197,6 +208,7 @@ wire [21:0] mmc1_aout;                 // PRG output address from MMC chip
 wire irq;
 
 MMC1 mmc1_nesevent(
+	.scan_en(scan_en), .scan_shift(1'b0), .scan_in(1'b0), .scan_out(),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (enable),

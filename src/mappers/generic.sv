@@ -55,6 +55,10 @@ endmodule
 
 // #13 - CPROM - Used by Videomation
 module Mapper13(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -78,6 +82,7 @@ module Mapper13(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = chr_bank[0];
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -100,7 +105,11 @@ reg [1:0] chr_bank;
 always @(posedge clk) begin
 	if (~enable) begin
 		chr_bank <= 0;
-	end else if (ce) begin
+	end else if (scan_en) begin
+	if (scan_shift)
+		{chr_bank} <=
+			{scan_in, chr_bank} >> 1;
+end else if (ce) begin
 		if (prg_ain[15] && prg_write)
 			chr_bank <= prg_din[1:0];
 	end
@@ -208,6 +217,10 @@ endmodule
 // 145 - Sachen
 // 149 - Sachen
 module Mapper66(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -231,6 +244,7 @@ module Mapper66(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = chr_bank[0];
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -267,6 +281,10 @@ always @(posedge clk)
 if (~enable) begin
 	prg_bank <= 0;
 	chr_bank <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{prg_bank, chr_bank} <=
+			{scan_in, prg_bank, chr_bank} >> 1;
 end else if (ce) begin
 	if (prg_ain[15] & prg_write) begin
 		if (GXROM)
@@ -310,6 +328,10 @@ endmodule
 
 // 34 - BxROM or NINA-001
 module Mapper34(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -333,6 +355,7 @@ module Mapper34(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = chr_bank_1[0];
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -361,6 +384,10 @@ if (~enable) begin
 	prg_bank <= 0;
 	chr_bank_0 <= 0;
 	chr_bank_1 <= 1; // To be compatible with BxROM
+end else if (scan_en) begin
+	if (scan_shift)
+		{prg_bank, chr_bank_0, chr_bank_1} <=
+			{scan_in, prg_bank, chr_bank_0, chr_bank_1} >> 1;
 end else if (ce && prg_write) begin
 	if (!NINA) begin // BxROM
 		if (prg_ain[15])
@@ -392,6 +419,10 @@ endmodule
 
 // #71,#232 - Camerica
 module Mapper71(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -415,6 +446,7 @@ module Mapper71(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = ciram_select;
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -440,6 +472,10 @@ always @(posedge clk)
 if (~enable) begin
 	prg_bank <= 0;
 	ciram_select <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{prg_bank, ciram_select} <=
+			{scan_in, prg_bank, ciram_select} >> 1;
 end else if (ce) begin
 	if (prg_ain[15] && prg_write) begin
 		if (!prg_ain[14] && mapper232) // $8000-$BFFF Outer bank select (only on iNES 232)
@@ -635,6 +671,10 @@ endmodule
 // #79,#113 - NINA-03 / NINA-06
 // #133,#146,#148 - Sachen
 module Mapper79(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -658,6 +698,7 @@ module Mapper79(
 	inout [15:0] flags_out_b  // flags {0, 0, 0, 0, 0, prg_conflict, prg_bus_write, has_chr_dout}
 );
 
+assign scan_out = mirroring;
 assign prg_aout_b   = enable ? prg_aout : 22'hZ;
 assign prg_dout_b   = enable ? 8'hFF : 8'hZ;
 assign prg_allow_b  = enable ? prg_allow : 1'hZ;
@@ -688,6 +729,10 @@ if (~enable) begin
 	prg_bank <= 0;
 	chr_bank <= 0;
 	mirroring <= 0;
+end else if (scan_en) begin
+	if (scan_shift)
+		{prg_bank, chr_bank, mirroring} <=
+			{scan_in, prg_bank, chr_bank, mirroring} >> 1;
 end else if (ce) begin
 	if (prg_ain[15:13] == 3'b010 && prg_ain[8] && prg_write)
 		if (mapper133)
@@ -887,6 +932,10 @@ endmodule
 // Tepples/Multi-discrete mapper
 // This mapper can emulate other mappers,  such as mapper #0, mapper #2
 module Mapper28(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -925,7 +974,6 @@ assign flags_out_b  = enable ? flags_out : 16'hZ;
 assign audio_b      = enable ? {1'b0, audio_in[15:1]} : 16'hZ;
 
 wire [21:0] prg_aout, chr_aout;
-wire prg_allow;
 wire chr_allow;
 reg vram_a10;
 reg [7:0] chr_dout;
@@ -942,6 +990,8 @@ reg [5:0] mode;     // mode register at 80h
 reg [5:0] outer;    // "outer" bank at 81h
 reg [2:0] selreg;   // selector register
 reg [3:0] security; // selector register
+
+assign scan_out = security[0];
 
 // Allow writes to 0x5000 only when launching through the proper mapper ID.
 wire [7:0] mapper = flags[7:0];
@@ -998,6 +1048,10 @@ if (~enable) begin
 		mode[5:2] <= 4'b1100; // 256K banks, (B)NROM mode
 		outer[5:0] <= 6'h00;
 	end
+end else if (scan_en) begin
+	if (scan_shift)
+		{a53chr, inner, mode, outer, selreg, security} <=
+			{scan_in, a53chr, inner, mode, outer, selreg, security} >> 1;
 end else if (ce) begin
 	if ((prg_ain[15:12] == 4'h5) & prg_write && allow_select)
 			selreg <= {1'b0,prg_din[7], prg_din[0]};        // select register

@@ -16,6 +16,16 @@
 // CARTRAM   = 1111
 
 module cart_top (
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
+	input       [9:0] state_addr,     // access to the RAM inside a mapper while frozen
+	input       [7:0] state_din,
+	input             state_we,
+	output      [7:0] state_dout,
+	output reg [8:0]  scan_bits,      // number of bits in the scan chain here
+	output reg        scan_ok,        // whether all state of this mapper is in the scan chain
 	input             clk,
 	input             ce,
 	input             ppu_ce,
@@ -61,6 +71,70 @@ tri0 [21:0] prg_addr_b, chr_addr_b;
 tri0 [15:0] flags_out_b, audio_out_b;
 tri1 [7:0] prg_dout_b, chr_dout_b;
 
+// Scan chain for save states, see savestate.sv. Each mapper has its own branch, and the active one is used.
+// nes_state_regions() in firmware.c lists the mappers that have extra memory.
+wire scan_out_map28, scan_out_mmc1, scan_out_mmc3, scan_out_mmc2, scan_out_mmc4, scan_out_map13, scan_out_map34, scan_out_map66, scan_out_map71, scan_out_map79, scan_out_map228, scan_out_map225, scan_out_map91, scan_out_map68, scan_out_map69, scan_out_rambo1, scan_out_snd_mmc5, scan_mmc5,
+	scan_out_jy, scan_out_vrc1, scan_out_vrc24, scan_out_vrc6, scan_out_snd_vrc6, scan_out_map16, scan_out_map18, scan_out_n163, scan_out_snd_n163;
+reg scan_out_t;
+wire [7:0] state_dout_mmc5, n163_data;
+assign state_dout = me[19] ? n163_data : state_dout_mmc5;
+assign scan_out = scan_out_t;
+always @* begin
+	{scan_ok, scan_bits, scan_out_t} = {1'b0, 9'd0, scan_in};
+	if (me[0])          // the registers never change, so Mapper28 does not shift
+		scan_ok = 1;
+	if (me[2] | me[3] | me[7] | me[94] | me[97] | me[180] | me[185])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd25, scan_out_map28};
+	if (me[1] | me[155] | me[171])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd26, scan_out_mmc1};
+	if (mmc3_en)
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, (me[4] && flags[24:21] == 1) ? 9'd115 : (me[37] | me[47] | me[205]) ? 9'd112 : 9'd108, scan_out_mmc3};
+	if (me[9])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd27, scan_out_mmc2};
+	if (me[10])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd27, scan_out_mmc4};
+	if (me[13])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd2, scan_out_map13};
+	if (me[34])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd14, scan_out_map34};
+	if (mapper66_en)
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd12, scan_out_map66};
+	if (me[71] | me[232])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd5, scan_out_map71};
+	if (me[79] | me[113] | me[133] | me[146] | me[148])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd8, scan_out_map79};
+	if (me[228])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd15, scan_out_map228};
+	if (me[225] | me[255])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd31, scan_out_map225};
+	if (me[91])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd58, scan_out_map91};
+	if (me[68])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd50, scan_out_map68};
+	if (me[69])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd111, scan_out_map69};
+	if (me[64] | me[158])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd118, scan_out_rambo1};
+	if (me[5])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd340, scan_out_snd_mmc5};
+	if (me[90] | me[209] | me[211] | me[35])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd319, scan_out_jy};
+	if (me[19])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd145, scan_out_snd_n163};
+	if (me[159] | me[153] | me[16])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd145, scan_out_map16};
+	if (me[18])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd130, scan_out_map18};
+	if (me[24] | me[26])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd223, scan_out_snd_vrc6};
+	if (vrc24_en)
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd114, scan_out_vrc24};
+	if (me[75])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd23, scan_out_vrc1};
+	if (me[210])
+		{scan_ok, scan_bits, scan_out_t} = {1'b1, 9'd135, scan_out_n163};
+end
+
 // This mapper used to be default if no other mapper was found
 // It seems MMC0 is handled by map28. Does it have any purpose?
 // flags_out_b will be high if no other mappers are selected, so we use that.
@@ -97,6 +171,7 @@ MMC0 mmc0(
 // Games  : Simon's Quest                                                      //
 //*****************************************************************************//
 MMC1 mmc1(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_mmc1),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[171] | me[155] | me[1]),
@@ -129,6 +204,7 @@ MMC1 mmc1(
 //*****************************************************************************//
 wire mapper28_en = me[0] | me[2] | me[3] | me[7] | me[94] | me[97] | me[180] | me[185] | me[28];
 Mapper28 map28(
+	.scan_en(scan_en), .scan_shift(scan_shift & ~me[0]), .scan_in(scan_in), .scan_out(scan_out_map28),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (mapper28_en & ~reset),
@@ -223,6 +299,7 @@ Mapper32 map32(
 // Games  : Mike Tyson's Punch-Out                                             //
 //*****************************************************************************//
 MMC2 mmc2(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_mmc2),
 	.clk        (clk),
 	.ce         (ppu_ce), // PPU_CE
 	.enable     (me[9]),
@@ -254,11 +331,12 @@ MMC2 mmc2(
 // Notes  : While currently working well, this mapper could use a full review. //
 // Games  : Crystalis, Battletoads                                             //
 //*****************************************************************************//
-wire mmc3_en = me[118] | me[119] | me[47] | me[206] | me[112] | me[88] | me[154] | me[95]
+wire mmc3_en = me[118] | me[119] | me[47] | me[205] | me[206] | me[112] | me[88] | me[154] | me[95]
 	| me[76] | me[80] | me[82] | me[207] | me[48] | me[33] | me[37] | me[74] | me[191]
 	| me[192] | me[194] | me[195] | me[4];
 
 MMC3 mmc3 (
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_mmc3),
 	.clk        (clk),
 	.ce         (ppu_ce), // PPU CE
 	.enable     (mmc3_en),
@@ -290,6 +368,7 @@ MMC3 mmc3 (
 // Games  : Fire Emblem                                                        //
 //*****************************************************************************//
 MMC4 mmc4(
+	.scan_en(scan_en), .scan_shift(scan_shift & me[10]), .scan_in(scan_in), .scan_out(scan_out_mmc4),
 	.clk        (clk),
 	.ce         (ppu_ce), // PPU_CE
 	.enable     (me[10]),
@@ -322,8 +401,10 @@ MMC4 mmc4(
 //*****************************************************************************//
 
 // nand2mario 2/2025: somehow this causes routing failures. disable for now
-/*
+// 12/2026: enabled again. Works in simulation, comment out if routing fails.
 MMC5 mmc5(
+	.scan_en(scan_en), .scan_shift(scan_shift & me[5]), .scan_in(scan_in), .scan_out(scan_mmc5),
+	.state_addr(state_addr), .state_din(state_din), .state_we(state_we), .state_dout(state_dout_mmc5),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[5]),
@@ -353,7 +434,6 @@ MMC5 mmc5(
 	.ppu_ce     (ppu_ce),
 	.ppuflags   (ppuflags)
 );
-*/
 
 //*****************************************************************************//
 // Name   : CPROM                                                              //
@@ -363,6 +443,7 @@ MMC5 mmc5(
 // Games  : Videomation                                                        //
 //*****************************************************************************//
 Mapper13 map13(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map13),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[13]),
@@ -428,6 +509,7 @@ wire map16_prg_write, map16_ovr;
 wire [7:0] map16_data_out;
 wire [17:0] map16_mapper_addr;
 Mapper16 map16(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map16),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[159] | me[153] | me[16]),
@@ -465,6 +547,7 @@ Mapper16 map16(
 // Games  : Pizza Pop!, Plasma Ball, USA Ice Hockey in FC                      //
 //*****************************************************************************//
 Mapper18 map18(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map18),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[18]),
@@ -496,6 +579,7 @@ Mapper18 map18(
 // Games  : Mashou, Deadly Towers                                              //
 //*****************************************************************************//
 Mapper34 map34(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map34),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[34]),
@@ -621,6 +705,7 @@ Mapper65 map65(
 //*****************************************************************************//
 wire mapper66_en = me[11] | me[38] | me[46] | me[86] | me[87] | me[101] | me[140] | me[66] | me[145] | me[149];
 Mapper66 map66(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map66),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (mapper66_en),
@@ -683,6 +768,7 @@ Mapper67 map67(
 // Games  : After Burner (J), Majaraja                                         //
 //*****************************************************************************//
 Mapper68 map68(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map68),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[68]),
@@ -714,6 +800,7 @@ Mapper68 map68(
 // Games  : Gimmick!, Barcode World, Hebereke                                  //
 //*****************************************************************************//
 Mapper69 map69(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map69),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[69]),
@@ -745,6 +832,7 @@ Mapper69 map69(
 // Games  : Micro Machines, Big Nose the Caveman                               //
 //*****************************************************************************//
 Mapper71 map71(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map71),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[71] | me[232]),
@@ -870,6 +958,7 @@ Mapper78 map78(
 //          Twin Eagle (146), Mahjong World (148), Jovial Race (133)           //
 //*****************************************************************************//
 Mapper79 map79(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map79),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[79] | me[113] | me[133] | me[146] | me[148]),
@@ -1087,6 +1176,7 @@ Mapper218 map218(
 // Games  : Cheetamen                                                          //
 //*****************************************************************************//
 Mapper228 map228(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map228),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[228]),
@@ -1151,6 +1241,7 @@ Mapper234 map234(
 // Games  : Rolling Thunder, Klax, Skull and Crossbones, Alien Syndrome (158)  //
 //*****************************************************************************//
 Rambo1 rambo1(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_rambo1),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[64] | me[158]),
@@ -1182,6 +1273,7 @@ Rambo1 rambo1(
 // Games  : Nintendo World Championships 1990 (start hack)                     //
 //*****************************************************************************//
 NesEvent nesev(
+	.scan_en(scan_en),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[105]),
@@ -1209,33 +1301,34 @@ NesEvent nesev(
 //*****************************************************************************//
 // Name   : Konami VRC-1                                                       //
 // Mappers: 75                                                                 //
-// Status : Needs Evaluation                                                   //
+// Status : Working                                                            //
 // Notes  :                                                                    //
 // Games  : King Kong 2, Exciting Boxing, Tetsuwan Atom                        //
 //*****************************************************************************//
-// VRC1 vrc1(
-// 	.clk        (clk),
-// 	.ce         (ce),
-// 	.enable     (me[75]),
-// 	.flags      (flags),
-// 	.prg_ain    (prg_ain),
-// 	.prg_aout_b (prg_addr_b),
-// 	.prg_read   (prg_read),
-// 	.prg_write  (prg_write),
-// 	.prg_din    (prg_din),
-// 	.prg_dout_b (prg_dout_b),
-// 	.prg_allow_b(prg_allow_b),
-// 	.chr_ain    (chr_ain),
-// 	.chr_aout_b (chr_addr_b),
-// 	.chr_read   (chr_read),
-// 	.chr_allow_b(chr_allow_b),
-// 	.vram_a10_b (vram_a10_b),
-// 	.vram_ce_b  (vram_ce_b),
-// 	.irq_b      (irq_b),
-// 	.flags_out_b(flags_out_b),
-// 	.audio_in   (audio_in),
-// 	.audio_b    (audio_out_b)
-// );
+VRC1 vrc1(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_vrc1),
+	.clk        (clk),
+	.ce         (ce),
+	.enable     (me[75]),
+	.flags      (flags),
+	.prg_ain    (prg_ain),
+	.prg_aout_b (prg_addr_b),
+	.prg_read   (prg_read),
+	.prg_write  (prg_write),
+	.prg_din    (prg_din),
+	.prg_dout_b (prg_dout_b),
+	.prg_allow_b(prg_allow_b),
+	.chr_ain    (chr_ain),
+	.chr_aout_b (chr_addr_b),
+	.chr_read   (chr_read),
+	.chr_allow_b(chr_allow_b),
+	.vram_a10_b (vram_a10_b),
+	.vram_ce_b  (vram_ce_b),
+	.irq_b      (irq_b),
+	.flags_out_b(flags_out_b),
+	.audio_in   (audio_in),
+	.audio_b    (audio_out_b)
+);
 
 //*****************************************************************************//
 // Name   : Konami VRC-3                                                       //
@@ -1275,29 +1368,31 @@ NesEvent nesev(
 // Notes  :                                                                    //
 // Games  : Wai Wai World 2, Twinbee 3, Contra (j), Gradius II (j)             //
 //*****************************************************************************//
-// VRC24 vrc24(
-// 	.clk        (clk),
-// 	.ce         (ce),
-// 	.enable     (me[21] | me[22] | me[23] | me[25] | me[27]),
-// 	.flags      (flags),
-// 	.prg_ain    (prg_ain),
-// 	.prg_aout_b (prg_addr_b),
-// 	.prg_read   (prg_read),
-// 	.prg_write  (prg_write),
-// 	.prg_din    (prg_din),
-// 	.prg_dout_b (prg_dout_b),
-// 	.prg_allow_b(prg_allow_b),
-// 	.chr_ain    (chr_ain),
-// 	.chr_aout_b (chr_addr_b),
-// 	.chr_read   (chr_read),
-// 	.chr_allow_b(chr_allow_b),
-// 	.vram_a10_b (vram_a10_b),
-// 	.vram_ce_b  (vram_ce_b),
-// 	.irq_b      (irq_b),
-// 	.flags_out_b(flags_out_b),
-// 	.audio_in   (audio_in),
-// 	.audio_b    (audio_out_b)
-// );
+wire vrc24_en = me[21] | me[22] | me[23] | me[25] | me[27];
+VRC24 vrc24(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_vrc24),
+	.clk        (clk),
+	.ce         (ce),
+	.enable     (vrc24_en),
+	.flags      (flags),
+	.prg_ain    (prg_ain),
+	.prg_aout_b (prg_addr_b),
+	.prg_read   (prg_read),
+	.prg_write  (prg_write),
+	.prg_din    (prg_din),
+	.prg_dout_b (prg_dout_b),
+	.prg_allow_b(prg_allow_b),
+	.chr_ain    (chr_ain),
+	.chr_aout_b (chr_addr_b),
+	.chr_read   (chr_read),
+	.chr_allow_b(chr_allow_b),
+	.vram_a10_b (vram_a10_b),
+	.vram_ce_b  (vram_ce_b),
+	.irq_b      (irq_b),
+	.flags_out_b(flags_out_b),
+	.audio_in   (audio_in),
+	.audio_b    (audio_out_b)
+);
 
 //*****************************************************************************//
 // Name   : Konami VRC-6                                                       //
@@ -1306,29 +1401,30 @@ NesEvent nesev(
 // Notes  : External audio needs to be mixed correctly.                        //
 // Games  : Akamajou Densetsu, Esper Dream 2, Mouryou Senki Madara             //
 //*****************************************************************************//
-// VRC6 vrc6(
-// 	.clk        (clk),
-// 	.ce         (ce),
-// 	.enable     (me[24] | me[26]),
-// 	.flags      (flags),
-// 	.prg_ain    (prg_ain),
-// 	.prg_aout_b (prg_addr_b),
-// 	.prg_read   (prg_read),
-// 	.prg_write  (prg_write),
-// 	.prg_din    (prg_din),
-// 	.prg_dout_b (prg_dout_b),
-// 	.prg_allow_b(prg_allow_b),
-// 	.chr_ain    (chr_ain),
-// 	.chr_aout_b (chr_addr_b),
-// 	.chr_read   (chr_read),
-// 	.chr_allow_b(chr_allow_b),
-// 	.vram_a10_b (vram_a10_b),
-// 	.vram_ce_b  (vram_ce_b),
-// 	.irq_b      (irq_b),
-// 	.flags_out_b(flags_out_b),
-// 	.audio_in   (vrc6_audio),
-// 	.audio_b    (audio_out_b)
-// );
+VRC6 vrc6(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_vrc6),
+	.clk        (clk),
+	.ce         (ce),
+	.enable     (me[24] | me[26]),
+	.flags      (flags),
+	.prg_ain    (prg_ain),
+	.prg_aout_b (prg_addr_b),
+	.prg_read   (prg_read),
+	.prg_write  (prg_write),
+	.prg_din    (prg_din),
+	.prg_dout_b (prg_dout_b),
+	.prg_allow_b(prg_allow_b),
+	.chr_ain    (chr_ain),
+	.chr_aout_b (chr_addr_b),
+	.chr_read   (chr_read),
+	.chr_allow_b(chr_allow_b),
+	.vram_a10_b (vram_a10_b),
+	.vram_ce_b  (vram_ce_b),
+	.irq_b      (irq_b),
+	.flags_out_b(flags_out_b),
+	.audio_in   (vrc6_audio),
+	.audio_b    (audio_out_b)
+);
 
 //*****************************************************************************//
 // Name   : Konami VRC-7                                                       //
@@ -1369,6 +1465,7 @@ NesEvent nesev(
 // Games  : Digital Devil Story, Battle Fleet, Famista                         //
 //*****************************************************************************//
 N163 n163(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_n163),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[210] | me[19]),
@@ -1595,6 +1692,7 @@ SachenNROM sachenn(
 //          Tiny Toon Adventures 6 (211)                                       //
 //*****************************************************************************//
 JYCompany jycompany(
+	.scan_en(scan_en), .scan_shift(scan_shift & (me[90] | me[209] | me[211] | me[35])), .scan_in(scan_in), .scan_out(scan_out_jy),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[90] | me[209] | me[211] | me[35]),
@@ -1630,6 +1728,7 @@ JYCompany jycompany(
 //          1995 Super HIK 4-in-1 (JY-016), 1995 Super HiK 4-in-1 (JY-017)     //
 //*****************************************************************************//
 Mapper91 map91(
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out_map91),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[91]),
@@ -1662,6 +1761,7 @@ Mapper91 map91(
 // Games  : 64-in-1 (225), 110-in-1 (255 - with glitched menu selection)       //
 //*****************************************************************************//
 Mapper225 map225(
+	.scan_en(scan_en), .scan_shift(scan_shift & (me[225] | me[255])), .scan_in(scan_in), .scan_out(scan_out_map225),
 	.clk        (clk),
 	.ce         (ce),
 	.enable     (me[225] | me[255]),
@@ -1776,8 +1876,9 @@ SS5b_mixed snd_5bm (
 );
 
 wire [15:0] n163_audio;
-wire [7:0] n163_data;
 namco163_mixed snd_n163 (
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_out_n163), .scan_out(scan_out_snd_n163),
+	.state_addr(state_addr[6:0]), .state_din(state_din), .state_we(state_we),
 	.clk(clk),
 	.ce(ce),
 	.submapper(flags[24:21]),
@@ -1793,6 +1894,7 @@ namco163_mixed snd_n163 (
 wire [15:0] mmc5_audio;
 wire [7:0] mmc5_data;
 mmc5_mixed snd_mmc5 (
+	.scan_en(scan_en), .scan_shift(scan_shift & me[5]), .scan_in(scan_mmc5), .scan_out(scan_out_snd_mmc5),
 	.clk(clk),
 	.ce(ce),
 	.enable(me[5] | (me[31] && exp_audioe[3])),
@@ -1832,17 +1934,18 @@ wire [15:0] vrc7_audio;
 // );
 
 wire [15:0] vrc6_audio;
-// vrc6_mixed snd_vrc6 (
-// 	.clk(clk),
-// 	.ce(ce),
-// 	.enable(me[24] | me[26] | (me[31] && exp_audioe[0])),
-// 	.wren(prg_write),
-// 	.addr_invert(me[26]),
-// 	.addr_in(prg_ain),
-// 	.data_in(prg_din),
-// 	.audio_in(audio_in),
-// 	.audio_out(vrc6_audio)
-// );
+vrc6_mixed snd_vrc6 (
+	.scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_out_vrc6), .scan_out(scan_out_snd_vrc6),
+	.clk(clk),
+	.ce(ce),
+	.enable(me[24] | me[26] | (me[31] && exp_audioe[0])),
+	.wren(prg_write),
+	.addr_invert(me[26]),
+	.addr_in(prg_ain),
+	.data_in(prg_din),
+	.audio_in(audio_in),
+	.audio_out(vrc6_audio)
+);
 
 
 reg [6:0] prg_mask;

@@ -1,10 +1,10 @@
 `define RES_720P
 `define GW_IDE
 
+`define NANO            // 32-bit SDRAM, see sdram_nes.v
 `define PLL_R
 `define LED2
 `define CONTROLLER_SNES
-`define CONTROLLER_DS2
 
 package configPackage;  
 

@@ -1,5 +1,19 @@
 *.o
-impl
+impl/*
+!impl/nestang_nano20k_picorv32_process_config.json
 nes.gprj.user
 
 *.vcd
+__pycache__/
+
+# Games and saves. Never commit them
+*.nes
+*.fds
+*.srm
+*.ss[0-9]
+*.fc[0-9s]
+/test_roms/
+*.gprj.user
+*.img
+firmware/firmware.bin
+firmware/firmware.elf

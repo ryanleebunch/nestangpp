@@ -1,39 +1,24 @@
+# NES controllers on the Tang Nano 20K
 
-# Original NES Gamepad Setup
+Original NES controllers work with 5 V, and the FPGA with 3.3 V. So they are connected through level shifters. This wiring is in use with
+two original NES controllers.
 
-NESTang since 0.9(check with @nand2mario) supports Original NES Gamepads, also supporting 8BitDo gamepads.
+## What you need
 
-## No Level-Shifter
-
-This setup was tested using an [8BitDo N30 2.4g wireless gamepad for original NES](https://www.8bitdo.com/n30-wireless-for-original-nes/). After some testing, this controller setup does not require a 3V3<->5V level shifter and can be directly connected to the FPGA IOs.
-
-### Requirements
-
-- An original NES Gamepad
+- One or two NES controllers, and sockets for them
+- A 4 channel bi-directional logic level shifter (3.3 V to 5 V) for each controller
 - Wires
 
-### Wiring diagram
+## Wiring
 
-<img src="images/NESGamepad_wiring.png" width=400>
+<img src="images/NESGamepad_wiring_levelShifter.png" width=600>
 
+| Signal | Wire color in the picture | Joystick 1 pin | Joystick 2 pin |
+|--------|---------------------------|----------------|----------------|
+| Clock  | Purple                    | 27             | 26             |
+| Latch  | Blue                      | 28             | 29             |
+| Data   | Green                     | 25             | 30             |
 
-## Level-Shifter
+The controllers and the HV side of the level shifters get 5 V (red), the LV side gets 3.3 V (orange). Ground (black) is connected everywhere.
 
-In some cases, although not tested, probably cases such as original NES/Famicom controllers, TTL5V signals might be needed for correct functionality. In this case, a LVCMOS3V3<->TTL5V level shifter is needed.
-
-### Requirements
-
-- An original NES Gamepad
-- Wires
-- [4 Channels IIC I2C Logic Level Shifter Bi-Directional Module](https://www.aliexpress.com/item/1005004225321778.html?spm=a2g0o.order_list.order_list_main.27.22111802nFvcM9)
-    - This is needed because NESTang has Low Voltage CMOS 3.3V signals and NES Gamepad uses 5V TTL logic.
-
-### Wiring diagram
-
-<img src="images/NESGamepad_wiring_levelShifter.png" width=400>
-
-## NES to FamiCom
-
-There's a way to convert 2 NES joysticks to FamiCom input connector:
-
-<img src="images/NESGamepad_NES2FamiCom.jpg" width=400>
+SNES controllers use the same three signals and pins. The FPGA design detects which kind is connected.

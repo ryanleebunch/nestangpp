@@ -1,60 +1,66 @@
-# NESTang - NES for Sipeed Tang FPGA Boards 
+# NESTang++
 
-<p align="right">
-  <a title="Releases" href="https://github.com/nand2mario/nestang/releases"><img src="https://img.shields.io/github/commits-since/nand2mario/nestang/latest.svg?longCache=true&style=flat-square&logo=git&logoColor=fff"></a>
-</p>
+An extended version of [NESTang](https://github.com/nand2mario/nestang), the NES for Sipeed Tang FPGA boards by nand2mario.
+NESTang++ is developed and tested on the **Tang Nano 20K**, with the loader on a RISC-V processor inside the FPGA (PicoRV32).
+It is based on NESTang v0.12 and was changed in December 2026. It is not an official release of NESTang.
 
-<img src="doc/images/nestang0.8rc.jpg" width=400>
+New in NESTang++:
 
-NESTang is an open source project to recreate the Nintendo Entertainment System (NES) with Sipeed Tang FPGA boards, including Sipeed [Tang Primer 25K](https://wiki.sipeed.com/hardware/en/tang/tang-primer-25k/primer-25k.html), [Tang Mega 60K](https://wiki.sipeed.com/hardware/en/tang/tang-mega-60k/mega-60k.html), [Tang Mega 138K](https://wiki.sipeed.com/hardware/en/tang/tang-mega-138k/mega-138k.html), [Tang Nano 20K](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html) and [Tang Primer 20K](https://wiki.sipeed.com/hardware/en/tang/tang-primer-20k/primer-20k.html).
+- Battery saves on the SD card, for games that can save
+- Save states: ten slots per game with pictures, for 60 mappers
+- Save states that can be exchanged with the emulator FCEUX, in both directions
+- More mappers, and many corrections in the CPU, picture and sound
+- The NES stands still while the menu is open
+- Screenshots on the SD card
+- Files to and from the SD card over USB, with Y-modem or `tools/nestang.py`
+- Updates of the FPGA design and the firmware from the SD card
 
-Main features,
+**The full description is the [NESTang++ Handbook](nestangpp_handbook.html).** Download it and open it in a browser. It also lists the
+mappers and known faults, and explains how everything works and how to build and test it.
 
-- 720p HDMI output with sound.
-- Cycle accurate gameplay quality has been achieved since the NES circuits have been almost entirely replicated.
-- Rom loading from MicroSD cards with an easy-to-use menu system, powered by a RISC-V softcore.
-- Extensive mapper support including MMC5, Namco and more.
-- NES/SNES controllers, or DS2 controllers.
+## What you need
 
-NESTang has been integrated into [TangCore](https://github.com/nand2mario/tangcore), along with [SNESTang](https://github.com/nand2mario/snestang), [GBATang](https://github.com/nand2mario/gbatang) and [MDTang](https://github.com/nand2mario/mdtang). Key new features include native USB support and utilization of the onboard BL616 MCU.
+- A Tang Nano 20K
+- One or two NES or SNES controllers, connected through level shifters: see [NES controllers](doc/NESGamepad.md).
+  DualShock 2 and USB controllers are not supported
+- An HDMI screen
+- A microSD card, formatted as **FAT32**. exFAT is not supported
+- Your own game files (`.nes`). **No games are included**
 
-**To install the latest NESTang, follow the [TangCore](https://github.com/nand2mario/tangcore) installation instructions**. The rest of the README documents the legacy standalone version (≤ v0.12).
+## Installing
 
-## Getting the parts
+The FPGA design and the firmware are ready to use in the [release](release/README.md) folder, with the instructions. In short, with
+[openFPGALoader](https://github.com/trabucayre/openFPGALoader):
 
-* For the Primer 25K, get the [main Primer 25K dock board](https://wiki.sipeed.com/hardware/en/tang/tang-primer-25k/primer-25k.html), [DVI PMod](https://wiki.sipeed.com/hardware/en/tang/tang-PMOD/FPGA_PMOD.html#PMOD_DVI), [TF Card PMod](https://wiki.sipeed.com/hardware/en/tang/tang-PMOD/FPGA_PMOD.html#PMOD_TF-CARD), [DS2x2 PMod](https://wiki.sipeed.com/hardware/en/tang/tang-PMOD/FPGA_PMOD.html#PMOD_DS2x2) and a [Tang SDRAM](https://wiki.sipeed.com/hardware/en/tang/tang-PMOD/FPGA_PMOD.html#TANG-40P-MODULE).
-* For the Tang Nano 20K, we suggest the [Tang Nano 20K Retro Gaming Kit](https://www.amazon.com/GW2AR-18-Computer-Debugger-Multiple-Emulator/dp/B0C5XLBQ6C), as it contains the necessary controllers and adapters.
+    cd release
+    openFPGALoader -b tangnano20k -f nestang_nano20k_picorv32.fs
+    openFPGALoader -b tangnano20k -f --offset 0x500000 firmware.bin
 
-## Installation
+This replaces what is in the flash of the board now. Turn the board off and on afterwards.
 
-A [step-by-step instructions](https://github.com/nand2mario/snestang/blob/main/doc/installation.md) is available. Here are quick instructions for the more experienced,
+## Playing
 
-* Assemble the board and modules: [result for the primer 25k](https://github.com/nand2mario/snestang/raw/main/doc/images/primer25k_setup.jpg), and [nano 20k](https://github.com/nand2mario/snestang/raw/main/doc/images/nano20k_setup.jpg).
-* Download a NESTang release from [github](https://github.com/nand2mario/nestang/releases). The bitstream (`nestang_*.fs`) should be written to flash at address 0. The firmware (`firmware.bin`) should be written to 0x500000 (5MB). See this [screenshot](https://github.com/nand2mario/snestang/blob/main/doc/images/programmer_firmware.png) for how to do it.
-* Put your ROM files onto a MicroSD Card (exFAT or FAT32 file system). Insert the card, connect an HDMI monitor or TV, and enjoy your games.
+1. Copy your games to the SD card. Folders are fine.
+2. Choose "Load ROM from SD card" in the menu.
+3. In a game, **Select + Right** opens the menu, with save states, screenshots and Setup.
+4. Games with a battery save by themselves to `/saves` on the card. Open the menu once before you switch off, so that the save is written.
 
-Version 0.4 also supports [tang primer 20k](doc/primer20k.md).
+## Building
 
-## Development
+    git clone https://github.com/ryanleebunch/nestangpp.git
 
-If you want to generate the bitstream from source, see [Build Instructions](https://nand2mario.github.io/nestang-doc/dev/build_bitstream/). Make sure you use the Gowin IDE version 1.9.9 commercial (requires a free license).
+- Firmware: the [xPack RISC-V GCC](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack) with its `bin` folder in the `PATH`, then `make` in `firmware/`
+- FPGA design: Gowin IDE with `nestang_nano20k_picorv32.gprj`
+- Simulator: `cd verilator`, then `make run ARGS="--fast-boot"`. It needs Verilator, see [its README](verilator/README.md)
 
-[Usb_hid_host](https://github.com/nand2mario/usb_hid_host) was development so NESTang could support USB gamepads. Follow the link if you want to use it for your FPGA projects. It supports keyboards and mice too.
+Only the Tang Nano 20K is supported. The files for the other boards are in the original NESTang.
 
-## Next steps
+## Licence and thanks
 
-See NESTang [changes.md](CHANGES.md).
+GPL version 3, see [COPYING](COPYING). Parts of the code have their own licences, which are in the files.
+`src/roms/nes15.hex`, the game in the simulator when you have none of your own, is a puzzle by Mathew Brenaman with a [BSD licence](src/roms/LICENSE.nes15.txt).
 
-Here are what I may work on when I get time. No promise though. Suggestions and pull requests are welcome!
-* Cheats support.
-* Saves and loads.
+Thanks to nand2mario for [NESTang](doc/README_nestang.md), and to the authors of the projects it is built from. They are listed in the handbook
+under "Code origins". Much of NESTang++ was written with the help of Claude.
 
-## Special Thanks
-
-* [fpganes](https://github.com/strigeus/fpganes) by Ludvig Strigeus.
-* [hdl-util/hdmi](https://github.com/hdl-util/hdmi) by Sameer Puri.
-* [NES for Tang Nano 9K](https://github.com/hi631/tang-nano-9K) by hi631
-
-nand2mario (`nand2mario at outlook.com`)
-
-Since 2022.9
+Not connected with or approved by Nintendo.

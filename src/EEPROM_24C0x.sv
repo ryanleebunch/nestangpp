@@ -4,6 +4,7 @@
 module EEPROM_24C0x 
   (//Replace type_24C01 with EEPROM size and command size (Test State y/n and address bytes)?
    input type_24C01,          //24C01 is 128 bytes/no Test State?, 24C02 is 256 bytes/Test State
+   input scan_en, input scan_shift, input scan_in, output scan_out,   // save states, see savestate.sv
    input clk, input ce, input reset,
    input SCL,                 // Serial Clock
    input SDA_in,              // Serial Data (same pin as below, split for convenience)
@@ -27,7 +28,11 @@ mystate state;
   reg last_SDA;
   //Some 24C01 documents show it working with a test state, instead of combined address/read/write.
   //If these are used, NoTestState needs to be an input to the module, not just derived from the type.
-  wire NoTestState = type_24C01;
+  // Headers often say mapper 16 for games with a 24C01 (mapper 159). The first command shows which chip the
+  // game expects: a 24C02 command starts with 1010 and the chip number, a 24C01 command is just the address.
+  reg found, found_24C01;
+  wire NoTestState = type_24C01 | found_24C01;
+  wire id_ok = command[7:1] == {4'b1010, E_id};
 
   always @(posedge clk) if (reset) begin
     state <= STATE_STANDBY;
@@ -37,6 +42,16 @@ mystate state;
 	 SDA_out <= 1;  //NoAck
     ram_read <= 0;
     ram_write <= 0;
+    address <= 0;
+    data <= 0;
+    found <= 0;
+    found_24C01 <= 0;
+  end else if (scan_en) begin
+    if (scan_shift) begin
+      state <= mystate'({scan_in, state[2:1]});
+      {found, found_24C01, command, address, data, last_SCL, last_SDA, SDA_out, ram_read, ram_write} <=
+        {state[0], found, found_24C01, command, address, data, last_SCL, last_SDA, SDA_out, ram_read, ram_write} >> 1;
+    end
   end else if (ce) begin
 	 last_SCL <= SCL;
 	 last_SDA <= SDA_in;
@@ -71,8 +86,9 @@ mystate state;
 		  end
 		end
 	   if (command[9]) begin
-		  if (state == STATE_TEST) begin
-		    if (command[7:1] == {4'b1010, E_id}) begin
+		  if (state == STATE_TEST && (id_ok || found)) begin
+		    found <= 1;
+		    if (id_ok) begin
 			   if (command[0]) begin
 				  state <= STATE_READ;
 				  ram_read <= 1;
@@ -82,8 +98,12 @@ mystate state;
 				SDA_out <= 0; //Ack
 			 end
           command <= 10'd1;
-		  end else if (state == STATE_ADDRESS) begin
-		    if (NoTestState) begin
+		  end else if (state == STATE_ADDRESS || state == STATE_TEST) begin
+		    if (state == STATE_TEST) begin
+		      found <= 1;
+		      found_24C01 <= 1;
+		    end
+		    if (NoTestState || state == STATE_TEST) begin
 		      address <= {1'b0,command[7:1]};
 				if (command[0]) begin
 				  state <= STATE_READ;
@@ -113,8 +133,9 @@ mystate state;
 	 end
   end
 
-  assign ram_addr = (type_24C01==1) ? {1'b0, address[6:0]} : address;
+  assign ram_addr = NoTestState ? {1'b0, address[6:0]} : address;
   assign data_to_ram = data[8:1];
+  assign scan_out = ram_write;
 
 endmodule
 

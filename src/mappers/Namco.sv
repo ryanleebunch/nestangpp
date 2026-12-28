@@ -1,6 +1,10 @@
 // Namco mappers
 
 module N163(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
 	input        clk,         // System clock
 	input        ce,          // M2 ~cpu_clk
 	input        enable,      // Mapper enabled
@@ -67,7 +71,7 @@ always @(posedge clk) begin
 	m2[0] <= ce;
 end
 
-MAPN163 n163(m2[7], m2_n, clk, ~enable, prg_write, nesprg_oe, 0,
+MAPN163 n163(scan_en, scan_shift, scan_in, scan_out, m2[7], m2_n, clk, ~enable, prg_write, nesprg_oe, 0,
 	1, prg_ain, chr_ain, prg_din, 8'b0, prg_dout,
 	neschrdout, neschr_oe, chr_allow, chrram_oe, wram_oe, wram_we, prgram_we,
 	prgram_oe, chr_aoutm, ramprgaout, irq, vram_ce, exp6,
@@ -90,7 +94,11 @@ endmodule
 
 //Taken from Loopy's Power Pak mapper source mapN106.v
 //fixme- sound ram is supposed to be readable (does this affect any games?)
-module MAPN163(     //signal descriptions in powerpak.v
+module MAPN163(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,     //signal descriptions in powerpak.v
 	input m2,
 	input m2_n,
 	input clk20,
@@ -143,8 +151,14 @@ reg [7:0] chr0,chr1,chr2,chr3,chr4,chr5,chr6,chr7,chr10,chr11,chr12,chr13;
 reg [1:0] mirror;
 wire submapper1 = (submapper == 1);
 
+assign scan_out = count[0];
+
 always@(posedge clk20) begin
-	if (reset) begin
+	if (scan_en) begin
+		if (scan_shift)
+			{chr_en, prg89, prgAB, prgCD, chr0, chr1, chr2, chr3, chr4, chr5, chr6, chr7, chr10, chr11, chr12, chr13, mirror} <=
+				{scan_in, chr_en, prg89, prgAB, prgCD, chr0, chr1, chr2, chr3, chr4, chr5, chr6, chr7, chr10, chr11, chr12, chr13, mirror} >> 1;
+	end else if (reset) begin
 		mirror <= cfg_vertical ? 2'b01 : 2'b10;
 	end else if(ce && nesprg_we)
 		case(prgain[15:11])
@@ -175,7 +189,11 @@ wire countup=count[15] & ~&count[14:0];
 reg timeout;
 assign irq=timeout;
 always@(posedge clk20) begin
-if (ce) begin
+if (scan_en) begin
+	if (scan_shift)
+		{timeout, count} <=
+			{mirror[0], timeout, count} >> 1;
+end else if (ce) begin
 	if(prgain[15:12]==4'b0101)
 		timeout<=0;
 	else if(count==16'hFFFF)
@@ -281,6 +299,13 @@ assign neschrdout=0;
 endmodule
 
 module namco163_mixed (
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
+	input  [6:0] state_addr,  // access to the sound RAM while frozen
+	input  [7:0] state_din,
+	input        state_we,
 	input         clk,
 	input         ce,
 	input   [3:0] submapper,
@@ -296,7 +321,9 @@ module namco163_mixed (
 reg disabled;
 
 always@(posedge clk) begin
-if (!enable)
+if (scan_en) begin
+	if (scan_shift) disabled <= scan_in;
+end else if (!enable)
 	disabled <= 1'b0;
 else if (ce) begin
 	if(wren & addr_in[15:11]==5'b11100)           //E000..E7FF
@@ -307,7 +334,7 @@ end
 //sound
 wire [10:0] n163_out;
 
-namco163_sound n163(clk, ce, !enable, wren, addr_in, data_in, data_out, n163_out);
+namco163_sound n163(scan_en, scan_shift, disabled, scan_out, state_addr, state_din, state_we, clk, ce, !enable, wren, addr_in, data_in, data_out, n163_out);
 
 //pdm #(10) pdm_mod(clk20, saturated, exp6);
 wire [9:0] saturated=n163_out[9:0] | {10{n163_out[10]}};    //this is still too quiet for the suggested 47k resistor, but more clipping will make some games sound bad
@@ -318,6 +345,13 @@ assign audio_out = audio_mix[16:1];
 endmodule
 
 module namco163_sound(
+	input        scan_en,     // freeze, see savestate.sv
+	input        scan_shift,  // shift the scan chain by one bit
+	input        scan_in,
+	output       scan_out,
+	input  [6:0] state_addr,  // access to the sound RAM while frozen
+	input  [7:0] state_din,
+	input        state_we,
 	input clk20,
 	input m2,
 	input reset,
@@ -348,9 +382,15 @@ reg addr_lsb;
 wire [7:0] sample_addr = ram_dout + 8'(sample_pos[ch]);
 reg do_inc;
 
+assign scan_out = ram_ain[0];
+
 //ram in
 always@(posedge clk20) begin
-if (m2) begin
+if (scan_en) begin
+	if (scan_shift)
+		{do_inc, autoinc, ram_ain} <=
+			{scan_in, do_inc, autoinc, ram_ain} >> 1;
+end else if (m2) begin
 	do_inc<= 0;
 	if (do_inc)
 		ram_ain<=ram_ain+1'd1;
@@ -361,7 +401,7 @@ if (m2) begin
 	end
 end
 
-//mixer FSM
+//mixer FSM. Not in the scan chain: only the position in the waveforms, which the game cannot see
 always @* begin
 	case(cycle)
 		0: ram_aout={1'b1,ch,3'd0};     //freq[7:0]
@@ -409,10 +449,10 @@ end
 dpram #(.widthad_a(7)) modtable
 (
 	.clock_a   (clk20),
-	.address_a (ram_ain),
-	.wren_a    (wr & ain[15:11]==5'b01001),
+	.address_a (scan_en ? state_addr : ram_ain),
+	.wren_a    (scan_en ? state_we : (wr & ain[15:11]==5'b01001)),
 	.byteena_a (1),
-	.data_a    (din),
+	.data_a    (scan_en ? state_din : din),
 	.q_a       (dout),
 
 	.clock_b   (clk20),
