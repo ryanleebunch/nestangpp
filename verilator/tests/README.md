@@ -19,6 +19,7 @@ It needs Python 3, `mtools` and `dosfstools`, and `firmware/firmware.bin` (run `
 | `menu` | A state is saved and loaded with the menu, and again after a restart. At least 40 frames after loading repeat those after saving, and the card has no file system errors |
 | `slots` | "save": two saves in two slots, the menu shows the picture of each. "overwrite": asks first, and replaces only the chosen slot. "full": no space for the picture, but the state is good. "fceux": a state made by FCEUX is taken from the card, shown and loaded. "own": the board's own file for FCEUX is loaded if the slot has nothing else. The last two need FCEUX |
 | `shot` | "5) Save screenshot" twice gives two equal files with the next free numbers, at least 99.5% of the dots are as on the screen, and with a full card there is no broken file. The game must show a still picture |
+| `playback` | "6) Record / playback": a recorded game is played twice, and the work RAM is the same in every picture |
 | `pad` | The same buttons on an NES controller (`--pad nes`) and on an SNES controller do exactly the same in every frame. Fails if the FPGA does not recognize the NES controller |
 | `freeze` | Freezing the NES again and again does not change what it does |
 | `update` | "Update FPGA Design" and "Update Loader Firmware" in the Setup menu write a good file to the flash, also after a write error, and refuse incomplete, damaged and wrong files. New firmware must also start |

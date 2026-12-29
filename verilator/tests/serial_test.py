@@ -139,7 +139,7 @@ def build(d):
     fw = ROOT + '/firmware'
     os.makedirs(d + '/fatfs')
     for f in ('host.cpp', 'picorv32.h'): shutil.copy(f'{HERE}/serial_host/{f}', d)
-    for f in ('serial.c', 'terminal.c', 'serial.h', 'firmware.h'): shutil.copy(f'{fw}/{f}', d)
+    for f in ('serial.c', 'terminal.c', 'serial.h', 'firmware.h', 'playback.h'): shutil.copy(f'{fw}/{f}', d)
     for f in ('ff.c', 'ffunicode.c', 'ff.h', 'ffconf.h', 'diskio.h'): shutil.copy(f'{fw}/fatfs/{f}', d + '/fatfs')
     san = ['-g', '-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover']
     for f in ('ff', 'ffunicode'): subprocess.run(['gcc', *san, '-c', f'fatfs/{f}.c', '-o', f'{f}.o'], cwd=d, check=True)

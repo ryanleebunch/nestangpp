@@ -22,7 +22,7 @@ h1.part{margin-top:2.6em;padding-top:.6em;border-top:4px solid var(--acc)}h4{mar
 <p>NESTang is an NES in an FPGA, by nand2mario. This document describes our extended version for the Tang Nano 20K with the PicoRV32 loader: battery saves and save states, more mappers, better accuracy,
 file transfer and control from a PC, and the simulator and board tests behind it.</p>
 <nav class="toc">
-<div><a href="#part1"><strong>1. Using it</strong></a><br><a href="#status">Status</a> · <a href="#tryit">Installing</a> · <a href="#nespad">Controllers</a> · <a href="#sysreset">Reset</a> · <a href="#gamesaves">Game saves</a> · <a href="#games">Mappers and games</a> · <a href="#serial">File transfer</a> · <a href="#remote">Board control</a> · <a href="#fceuxstates">FCEUX states</a></div>
+<div><a href="#part1"><strong>1. Using it</strong></a><br><a href="#status">Status</a> · <a href="#tryit">Installing</a> · <a href="#nespad">Controllers</a> · <a href="#sysreset">Reset</a> · <a href="#gamesaves">Game saves</a> · <a href="#playback">Record and play</a> · <a href="#games">Mappers and games</a> · <a href="#serial">File transfer</a> · <a href="#remote">Board control</a> · <a href="#fceuxstates">FCEUX states</a></div>
 <div><a href="#part2"><strong>2. How it works</strong></a><br><a href="#architecture">Architecture</a> · <a href="#sdcard">SD card</a> · <a href="#overlay">Menu</a> · <a href="#hdmi">HDMI and clocks</a> · <a href="#savedesign">Saves</a> · <a href="#serialinside">Protocol</a> · <a href="#mappernotes">Mappers</a> · <a href="#firmware">Firmware</a> · <a href="#hier">Verilog modules</a> · <a href="#credits">Code origins</a></div>
 <div><a href="#part3"><strong>3. Building and testing</strong></a><br><a href="#gowin">Gowin</a> · <a href="#fwbuild">Firmware</a> · <a href="#run">Simulator</a> · <a href="#testflow">Tests</a> · <a href="#emulators">Emulators</a> · <a href="#accuracy">Accuracy</a> · <a href="#tested">Results</a></div>
 <div><a href="#part4"><strong>4. Known faults</strong></a><br><a href="#openissues">Known faults</a></div>
@@ -234,6 +234,32 @@ Mario Bros. (mapper 0), Super Mario Bros. 3 (MMC3) and Castlevania III (MMC5). I
 <li><strong>Limits:</strong> only NES games. In <a href="#testmode">test mode</a> nothing is saved. All files have the same date, because the board has no clock.</li>
 <li><strong>If the card is full</strong> or cannot be written, a message appears and no broken file is left.</li>
 </ul>
+<h3 id="playback">Record and play button presses</h3>
+<p>Record how you play a game, and let the board play it again. The game runs at its normal speed, without any stops.</p>
+<p><strong>Record</strong></p>
+<ol>
+<li>Start the game, open the menu with Select + Right, and choose <strong>6) Record / playback</strong>.</li>
+<li>Choose <strong>Record a new game</strong>. The game starts from the beginning.</li>
+<li>Play. Open the menu to end the recording. A saves it, B throws it away.</li>
+</ol>
+<p><strong>Play</strong></p>
+<ol>
+<li>Choose <strong>6) Record / playback</strong> again. The list shows only the files for exactly this ROM.</li>
+<li>Choose a file with A. Start instead of A repeats it until a button is pressed.</li>
+<li>Press any button to end the playback, and go on playing from there. The same happens at the end of the file.</li>
+</ol>
+<ul>
+<li><strong>Files:</strong> <code>/playback/&lt;game&gt;-001.btn</code> and so on. Rename them as you like, up to 99 characters. An hour of play is roughly 20 to 100 KB, the limit is 128 KB. The list shows up to 13 files for each game.</li>
+<li><strong>Delete a file:</strong> mark it in the list and press Select, then B to delete it or A to keep it. No answer for 30 seconds keeps it.</li>
+<li><strong>Saves:</strong> the game starts in <a href="#testmode">test mode</a>, so your save is not used, and nothing is saved. Start the game again from the list to use your save.</li>
+<li><strong>From the PC:</strong> <code>tools/nestang.py put File.btn</code> copies a file to <code>/playback</code>. <code>tools/nestang.py playback "/games/Game.nes" "/playback/File.btn" --repeat</code> starts it. A PC that connects during a recording or playback ends it.</li>
+<li><strong>Make a file:</strong> <code>tools/playback.py make</code> converts one byte per picture, for example from an emulator. <code>tools/playback.py info</code> shows the length, and whether the file fits a game.</li>
+<li><strong>Limit:</strong> a game that uses memory it never set (other than the work RAM and the save memory, which are cleared) could play differently.</li>
+</ul>
+<p><strong>How it works:</strong> the FPGA counts the pictures, at the start of line 240, just before the game reads the controllers. <code>playback_run()</code> in <code>firmware/playback.c</code> watches that counter and sets the buttons once per picture.
+Meanwhile the game does not see the real controllers. When recording, the firmware reads them and passes them on, so the file has exactly what the game saw. The file is in memory, so the SD card is not needed while it plays.</p>
+<p><strong>Always the same start:</strong> the clock dividers of the NES run on during reset, so the FPGA waits until they are at a fixed point before the NES leaves reset. Otherwise Super Mario Bros., which waits for vertical blank in a loop, sometimes just misses it and starts one picture later.</p>
+<p><strong>File:</strong> a header of 32 bytes (<code>NESTBTN1</code>, checksum of the ROM, number of pictures, number of controllers), then 2 bytes for each change: the buttons, and for how many pictures (0 is 256). With two controllers it is 3 bytes.</p>
 <h2 id="games">Supported mappers and games</h2>
 <p>A mapper is the extra chip in a cartridge. The core accepts 123 mapper numbers. 79 of them were tested with games, and <strong>60 have save states</strong>, which covers 640 of 643 test games.</p>
 <h3 id="statemappers">All tested mappers</h3>
@@ -1283,6 +1309,7 @@ Log text may come before this frame and has to be skipped. <strong>End.</strong>
 <tr><td><code>J</code></td><td>Buttons for the menu</td><td>Steps, each: buttons (2), milliseconds (2)</td><td>-. Pressed after the goodbye</td></tr>
 <tr><td><code>O</code></td><td>Start a game</td><td>Path</td><td>-. Started after the goodbye</td></tr>
 <tr><td><code>o</code></td><td>Start a game in test mode</td><td>Path</td><td>-. Started after the goodbye</td></tr>
+<tr><td><code>B</code></td><td>Start a <a href="#playback">playback</a></td><td>1 = repeat (1 byte), path of the file, 0, path of the game</td><td>-. Started after the goodbye</td></tr>
 <tr><td><code>Z</code></td><td>Reset the board</td><td>-</td><td>-. After the goodbye</td></tr>
 <tr><td><code>X</code></td><td>Goodbye</td><td>Nothing, or 1: the game stays frozen, 2: it runs</td><td>-</td></tr></table></div>
 <p>Buttons are bits: 0 A, 1 B, 2 Select, 3 Start, 4 Up, 5 Down, 6 Left, 7 Right, with the names on a NES controller.</p>
@@ -1448,6 +1475,7 @@ Among other changes, it keeps its settings in <code>/tangcores.ini</code> instea
 </ul>
 <div class="t"><table><tr><th>File</th><th>Purpose</th></tr>
 <tr><td><code>firmware.c</code></td><td>Main program: menus, file browser, setup, update of the FPGA design. NES ROM loading is in <code>loadnes()</code></td></tr>
+<tr><td><code>playback.c</code></td><td><a href="#playback">Record and play button presses</a></td></tr>
 <tr><td><code>picorv32.c</code>, <code>picorv32.h</code></td><td>Hardware access: screen text, UART, joystick, timer</td></tr>
 <tr><td><code>spi_sd.c</code></td><td>SD card driver</td></tr>
 <tr><td><code>spiflash.c</code></td><td>SPI flash access</td></tr>
@@ -1488,6 +1516,7 @@ last game cannot be saved, a message appears before the next one loads. The orig
 <tr><td><a href="#states">Ten slots with pictures</a></td><td>Save state and Load state let you choose a slot and show the picture of each one</td><td>Yes, also the pictures on the TV and overwriting a slot</td></tr>
 <tr><td><a href="#terminal">Typed commands and Y-modem</a></td><td>Files to and from the card with any terminal program, without our program on the PC</td><td>Yes</td></tr>
 <tr><td><a href="#mmc6">StarTropics can save</a></td><td>Both games, with the usual files</td><td>Yes</td></tr>
+<tr><td><a href="#playback">Record and play button presses</a></td><td>"6) Record / playback" in the main menu while a game runs</td><td>Yes</td></tr>
 <tr><td><a href="#fceuxstates">States of FCEUX</a></td><td>Each save also writes a file for FCEUX, and files of FCEUX can be loaded</td><td>Yes, both ways</td></tr></table></div>
 <h3>Changed behavior</h3>
 <div class="t"><table><tr><th>What</th><th>Original</th><th>Now</th></tr>
@@ -1516,15 +1545,15 @@ last game cannot be saved, a message appears before the next one loads. The orig
 <h2 id="firmwarespace">Space left for more firmware features</h2>
 <p>There is plenty of memory. This is for the PicoRV32 firmware. The original firmware had about 73 KB of code.</p>
 <div class="t"><table><tr><th>Space</th><th>Total</th><th>Used</th><th>Free</th></tr>
-<tr><td>Firmware copied from flash at startup: code and constants</td><td>256 KB</td><td>about 150 KB</td><td><strong>about 106 KB</strong></td></tr>
-<tr><td>Working RAM: first 1 MB of the firmware's SDRAM</td><td>1 MB</td><td>about 751 KB, including the code</td><td><strong>about 257 KB</strong>, and 16 KB for the stack</td></tr>
+<tr><td>Firmware copied from flash at startup: code and constants</td><td>256 KB</td><td>about 156 KB</td><td><strong>about 100 KB</strong></td></tr>
+<tr><td>Working RAM: first 1 MB of the firmware's SDRAM</td><td>1 MB</td><td>about 866 KB, including the code</td><td><strong>about 142 KB</strong>, and 16 KB for the stack</td></tr>
 <tr><td>Second 1 MB of the firmware's SDRAM</td><td>1 MB</td><td>No use found in the source</td><td><strong>1 MB</strong></td></tr>
 <tr><td>Last SDRAM bank</td><td>2 MB</td><td>Not used by the design</td><td><strong>2 MB</strong>, but needs a Verilog change</td></tr>
 <tr><td>SPI flash chip</td><td>8 MB</td><td>about 0.9 MB FPGA build, 0.2 MB firmware</td><td><strong>about 7 MB</strong></td></tr></table></div>
 <p>The other 4 MB of the 8 MB SDRAM belongs to the NES. The flash size is the published figure for the board, not read from the chip.</p>
 <h3 id="firmwaremore">How to get more room</h3>
 <div class="t"><table><tr><th>New code or data</th><th>What to change</th><th>Gowin build?</th></tr>
-<tr><td>Up to about 116 KB</td><td>Nothing, just add it</td><td>No</td></tr>
+<tr><td>Up to about 100 KB</td><td>Nothing, just add it</td><td>No</td></tr>
 <tr><td>More than 256 KB in total</td><td>Also raise <code>FIRMWARE_SIZE</code> in <code>src/iosys/iosys_picorv32.v</code>. Startup takes a little longer</td><td>Yes</td></tr>
 <tr><td>Large data: pictures, fonts, a game database</td><td>Keep it on the SD card or in the free flash. The firmware can read both while it runs</td><td>No</td></tr></table></div>
 <h3 id="firmwarelimits">Other limits</h3>
@@ -1808,10 +1837,10 @@ LD_PRELOAD=/lib/x86_64-linux-gnu/libfreetype.so.6 QT_QPA_PLATFORM=minimal ~/gowi
 <h3 id="room">Room on the chip</h3>
 <p>All builds meet timing. The tightest number is the logic blocks.</p>
 <div class="t"><table><tr><th></th><th>Released version</th></tr>
-<tr><td>Logic</td><td>86%</td></tr>
+<tr><td>Logic</td><td>85%</td></tr>
 <tr><td>Logic blocks (CLS)</td><td>91%</td></tr>
 <tr><td>HDMI pixel clock (needs 74.25 MHz)</td><td>95.0 MHz</td></tr>
-<tr><td>NES clock (needs 21.45 MHz)</td><td>24.1 MHz</td></tr></table></div>
+<tr><td>NES clock (needs 21.45 MHz)</td><td>29.0 MHz</td></tr></table></div>
 <p>Block RAM stays at 72%. The numbers go up and down by themselves from build to build, because Gowin places the parts differently each time.</p>
 <h2 id="fwbuild">Building the firmware</h2>
 <p>The compiler, <a href="https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack">xPack riscv-none-elf-gcc</a>
@@ -1977,7 +2006,7 @@ system errors</td><td>Test ROMs and <code>fsck</code></td></tr>
 ./run_tests.py               # quick set
 ./run_tests.py --full        # also EEPROM saves and all games in test_roms/, an hour or more
 ./run_tests.py 016a 024a     # only these games</code></pre>
-<p>The quick set has 20 tests: the same buttons on an <a href="#nespad">NES and an SNES controller</a>, five of the <a href="#states">slots</a> (two saves with their pictures, overwriting, a full card, a state of FCEUX, and the board's own file for FCEUX), a state test of Super Mario Bros. 3, Castlevania III and Crisis Force, a menu test of Super Mario Bros. 3, a screenshot test and a freeze test of Super Mario Bros., and 8 tests of the
+<p>The quick set has 21 tests: <a href="#playback">recording and playback</a>, the same buttons on an <a href="#nespad">NES and an SNES controller</a>, five of the <a href="#states">slots</a> (two saves with their pictures, overwriting, a full card, a state of FCEUX, and the board's own file for FCEUX), a state test of Super Mario Bros. 3, Castlevania III and Crisis Force, a menu test of Super Mario Bros. 3, a screenshot test and a freeze test of Super Mario Bros., and 8 tests of the
 <a href="#updatecore">updates from the SD card</a>. The full set needs your own game files. Logs and pictures go to <code>tests/out/</code>. The pictures still have to be
 looked at. See <code>tests/README.md</code> for details.</p>
 <p>The Gowin builds are not part of the script.</p>

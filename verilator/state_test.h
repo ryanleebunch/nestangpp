@@ -53,6 +53,7 @@ struct StateTest {
         if (freeze_at >= 0) freeze_test(nes_top, ms);
         if (state_at >= 0) state_test(nes_top, sdram, ms, frame);
         if (!load_file.empty() || !save_file.empty()) file_test(nes_top, sdram, ms, frame);
+        if (ram_log && load_file.empty() && save_file.empty()) ram_logging = true;
         if (ram_log && ram_logging && frame != ram_frame) {
             ram_frame = frame;
             auto m = sdram.get_nes();

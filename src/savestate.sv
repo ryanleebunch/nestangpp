@@ -16,7 +16,7 @@
 //   3 LENGTH read: number of bits in the chain. 0 if the mapper of this game is not in the chain
 //   4 RUN    write: run until line 240 has started this many times, then freeze after the first cycle of an instruction.
 //            The FCEUX emulator saves its states there too.  read: how many are left
-//   5 JOY    [11:0], [27:16] buttons for controllers 1 and 2, together with the real ones
+//   5 JOY    [11:0], [27:16] buttons for controllers 1 and 2, together with the real ones. [31] 1 = without the real ones
 //   6 ID     read: 0x4e54 and the FPGA build number. Older builds return less than 0x200
 module savestate #(parameter [15:0] BUILD = 0) (
     input [10:0] length,
@@ -40,7 +40,8 @@ module savestate #(parameter [15:0] BUILD = 0) (
     output scan_in,
     input scan_out,
 
-    output reg [11:0] joy1, joy2
+    output reg [11:0] joy1, joy2,
+    output reg joy_only
 );
 
 reg freeze_req;
@@ -62,7 +63,7 @@ always @(posedge clk) begin
     3'd2: rdata <= {23'b0, feedback, 2'b0, count};
     3'd3: rdata <= {21'b0, length};
     3'd4: rdata <= {15'b0, run_stop, run_left};
-    3'd5: rdata <= {4'b0, joy2, 4'b0, joy1};
+    3'd5: rdata <= {joy_only, 3'b0, joy2, 4'b0, joy1};
     default: rdata <= {16'h4e54, BUILD};
     endcase
 
@@ -111,7 +112,7 @@ always @(posedge clk) begin
             run_left <= wdata[15:0];
             run_stop <= 0;
         end
-        3'd5: {joy2, joy1} <= {wdata[27:16], wdata[11:0]};
+        3'd5: {joy_only, joy2, joy1} <= {wdata[31], wdata[27:16], wdata[11:0]};
         default: ;
         endcase
 
@@ -121,7 +122,7 @@ always @(posedge clk) begin
         run_stop <= 0;
         scan_en <= 0;
         scan_shift <= 0;
-        {joy2, joy1} <= 0;
+        {joy_only, joy2, joy1} <= 0;
     end
 end
 

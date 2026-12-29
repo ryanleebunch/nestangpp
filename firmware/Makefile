@@ -13,7 +13,7 @@ CFLAGS  = -Wall -O2 -g -mabi=ilp32 -march=rv32i -ffreestanding
 LFLAGS = -mabi=ilp32 -march=rv32i -Wl,--build-id=none,-Bstatic,-T,baremetal.ld -nostdlib
 LIBS = -lgcc
 
-SRCS := start.S firmware.c fcs.c picorv32.c serial.c terminal.c spi_sd.c spiflash.c \
+SRCS := start.S firmware.c playback.c fcs.c picorv32.c serial.c terminal.c spi_sd.c spiflash.c \
 	fatfs/diskio.c fatfs/ff.c fatfs/ffunicode.c
 OBJS := $(SRCS:.c=.o)
 OBJS := $(OBJS:.S=.o)

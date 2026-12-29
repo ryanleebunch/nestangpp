@@ -55,6 +55,7 @@ int overlay_status() { return _overlay_status; }
 void screen_save(char *) {} void screen_restore(const char *) {} void status(char *) {} void nes_pause(int) {}
 int nes_backup_save() { return 1; } int nes_state_capture() { return -1; } bool nes_state_possible() { return false; }
 uint32_t nes_state_size() { return 0; } int fpga_build() { return 14; }
+bool playback_armed; const char *playback_load(const char *, bool) { return "no playback here"; }
 int uart_printf(const char *, ...) { return 0; }
 
 extern "C" {

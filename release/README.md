@@ -2,8 +2,8 @@
 
 | File | What it is | Build | Place in the flash |
 |------|------------|-------|--------------------|
-| `nestang_nano20k_picorv32.fs` | FPGA design | FPGA 15 | 0 |
-| `firmware.bin` | Firmware: menu, SD card, saves | 25 | 0x500000 |
+| `nestang_nano20k_picorv32.fs` | FPGA design | FPGA 16 | 0 |
+| `firmware.bin` | Firmware: menu, SD card, saves | 27 | 0x500000 |
 
 Both were tested together on a Tang Nano 20K. They only fit this board.
 
@@ -27,7 +27,7 @@ If that happens, run both commands again.
 
 1. Put a FAT32 microSD card with your `.nes` files into the board. No games are included.
 2. Turn the board off and on.
-3. The menu shows `NESTang++`, build 25 and `FPGA: 15`.
+3. The menu shows `NESTang++`, build 27 and `FPGA: 16`.
 
 ## If something does not work
 

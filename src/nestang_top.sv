@@ -98,6 +98,7 @@ wire bk_save = 0;
 
 // NES signals
 reg reset_nes = 1;
+reg reset_wait = 0;            // the game is loaded, leave reset at the next cycle of the CPU
 reg clkref;
 wire [5:0] color;
 wire [15:0] sample;
@@ -156,8 +157,9 @@ wire [11:0] joy1_btns, joy2_btns;   // NES or SNES controllers
 wire [11:0] joy_usb1, joy_usb2;
 wire [11:0] hid1, hid2;             // From BL616
 wire [11:0] joy_pc1, joy_pc2;       // From a PC, through the firmware
-wire [11:0] joy1 = joy1_btns | hid1 | joy_usb1 | joy_pc1;
-wire [11:0] joy2 = joy2_btns | hid2 | joy_usb2 | joy_pc2;
+wire joy_only_pc;                   // the game does not see the real controllers, only what the firmware passes on
+wire [11:0] joy1 = (joy_only_pc ? 12'b0 : joy1_btns | hid1 | joy_usb1) | joy_pc1;
+wire [11:0] joy2 = (joy_only_pc ? 12'b0 : joy2_btns | hid2 | joy_usb2) | joy_pc2;
 
 // NES gamepad
 wire [7:0]NES_gamepad_button_state;
@@ -265,7 +267,7 @@ wire [31:0] status;
 
 
 // Save states: freezes the NES, and shifts its registers out and in. scan_en=1 while it is frozen.
-localparam FPGA_BUILD = 15;     // shown in the menu. Increase it for every build that goes to a board
+localparam FPGA_BUILD = 16;     // shown in the menu. Increase it for every build that goes to a board
 localparam SCAN_LENGTH = 751;   // bits in the scan chain without the mapper, checked by --state-test in verilator
 wire [8:0] scan_mapper_bits;
 wire scan_mapper_ok;
@@ -411,7 +413,7 @@ savestate #(.BUILD(FPGA_BUILD)) state_ctl (
     .length(scan_length),
     .clk(clk), .resetn(sys_resetn),
     .we(save_we_rv && ~rv_addr[18] && rv_addr[14:13] == 2'd1 && rv_wstrb != 0), .addr(rv_addr[4:2]), .wdata(rv_wdata), .rdata(state_dout), .busy(state_busy),
-    .cpu_ce(nes_cpu_ce), .cpu_sync(nes_cpu_sync), .joy1(joy_pc1), .joy2(joy_pc2), .scanline(scanline), .clkref(clkref),
+    .cpu_ce(nes_cpu_ce), .cpu_sync(nes_cpu_sync), .joy1(joy_pc1), .joy2(joy_pc2), .joy_only(joy_only_pc), .scanline(scanline), .clkref(clkref),
     .scan_en(scan_en), .scan_shift(scan_shift), .scan_in(scan_in), .scan_out(scan_out),
     .hold(nes_hold)
 );
@@ -484,11 +486,18 @@ assign ext_audio = (mapper_flags[7:0] == 19) | (mapper_flags[7:0] == 24) | (mapp
 
 always @(posedge clk) begin
     clkref <= ~clkref;
-    if (~loading && loading_r) begin
-        reset_nes <= 0;
-        clkref <= 1;
-    end else if (loading && ~loading_r)
+    // The clock dividers of the NES also run during reset. Always leave reset at the same point: otherwise a game that waits for
+    // vertical blank misses it sometimes, starts one picture later, and a playback of button presses goes wrong.
+    if (~loading && loading_r)
+        reset_wait <= 1;
+    else if (loading && ~loading_r) begin
         reset_nes <= 1;
+        reset_wait <= 0;
+    end else if (reset_wait && nes_cpu_ce) begin
+        reset_nes <= 0;
+        reset_wait <= 0;
+        clkref <= 1;
+    end
     if (~sys_resetn)
         reset_nes <= 1;
 end

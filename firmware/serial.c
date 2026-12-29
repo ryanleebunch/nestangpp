@@ -23,6 +23,7 @@
 #include "fatfs/ff.h"
 #include "firmware.h"
 #include "serial.h"
+#include "playback.h"
 
 #define SERIAL_VERSION 1
 #define BLOCK 1024
@@ -322,6 +323,17 @@ static int control(char type, uint8_t *p, int len, uint8_t *d) {
         if ((n = f_stat((char *)p, &entry))) return n;
         strcpy(serial_load, (char *)p);
         serial_test = type == 'o';
+        playback_armed = false;
+        return 0;
+    case 'B':                   // play a .btn file after the session: 1 = again and again, path of the file, 0, path of the game
+        if (len < 6 || CORE_ID != 1) return ERR_REQUEST;
+        n = 1 + strlen((char *)p + 1) + 1;
+        if (n >= len || p[1] != '/' || p[n] != '/' || len - n >= sizeof serial_load) return ERR_REQUEST;
+        if (fpga_build() < FPGA_PLAYBACK) return ERR_FPGA;
+        if ((n = f_stat((char *)p + n, &entry))) return n;
+        if (playback_load((char *)p + 1, p[0])) return ERR_CHECK;
+        strcpy(serial_load, (char *)p + 1 + strlen((char *)p + 1) + 1);
+        serial_test = true;
         return 0;
     case 'Z':                   // reset the system after the session
         reset = true;

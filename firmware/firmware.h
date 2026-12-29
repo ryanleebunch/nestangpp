@@ -27,6 +27,9 @@ int nes_mapper(const uint8_t *hdr);
 // Saves the picture of the running game to /screenshots. The NES must be frozen, as it is behind the menu
 void nes_screenshot();
 
+// Write a file from two parts in memory. A file that is not complete is deleted. 0: OK, or an error of FatFs
+int write_file(const char *path, const void *a, int size_a, const void *b, int size_b);
+
 // Stops the NES (on = 1) or lets it run
 void nes_pause(int on);
 
@@ -67,4 +70,4 @@ void status(char *msg);
 uint16_t gen_crc16(const volatile uint8_t *data, int size);
 uint32_t crc32(uint32_t crc, const uint8_t *p, int n);     // of one block, or of several in a row. Start with 0
 
-#endif
+#endif

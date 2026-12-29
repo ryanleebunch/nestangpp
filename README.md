@@ -12,6 +12,7 @@ New in NESTang++:
 - More mappers, and many corrections in the CPU, picture and sound
 - The NES stands still while the menu is open
 - Screenshots on the SD card
+- Record how you play a game, and let the board play it again
 - Files to and from the SD card over USB, with Y-modem or `tools/nestang.py`
 - Updates of the FPGA design and the firmware from the SD card
 
@@ -42,7 +43,7 @@ This replaces what is in the flash of the board now. Turn the board off and on a
 
 1. Copy your games to the SD card. Folders are fine.
 2. Choose "Load ROM from SD card" in the menu.
-3. In a game, **Select + Right** opens the menu, with save states, screenshots and Setup.
+3. In a game, **Select + Right** opens the menu, with save states, screenshots, recordings and Setup.
 4. Games with a battery save by themselves to `/saves` on the card. Open the menu once before you switch off, so that the save is written.
 
 ## Building

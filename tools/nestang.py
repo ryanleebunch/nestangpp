@@ -3,7 +3,7 @@
 
   nestang.py info                       is the board there, and which firmware does it run?
   nestang.py ls [/games]                list a folder on the card
-  nestang.py put Game.nes [...]         copy to the card: .nes to /games, .srm, .ss0-9 and .fc0-9 to /saves
+  nestang.py put Game.nes [...]         copy to the card: .nes to /games, .btn to /playback, .srm, .ss0-9 and .fc0-9 to /saves
   nestang.py put Game.nes --to /other   copy to another folder, which is created if needed
   nestang.py get "/saves/Zelda.srm"     copy from the card to this folder
   nestang.py rm "/games/Old.nes"        delete files or empty folders on the card, after a question
@@ -22,6 +22,8 @@
                                         state:F.ss1 save state, ram:F 2 KB work RAM, crc:F checksum of the work RAM for each
                                         frame that follows, @F steps from a file. With --hold the game stands still after it
   nestang.py resume                     let it run again
+  nestang.py playback /games/Zelda.nes /playback/Demo.btn [--repeat]
+                                        start a game and play recorded button presses at full speed, see tools/playback.py
   nestang.py reset                      reset the board, like Select + Down and B
 
 Buttons: a b select start up down left right, for controller 1. a and b are the NES names.
@@ -354,6 +356,7 @@ def main():
     c = s.add_parser('shot'); c.add_argument('file')
     s.add_parser('text')
     c = s.add_parser('menu'); c.add_argument('buttons', nargs='+')
+    c = s.add_parser('playback'); c.add_argument('game'); c.add_argument('file'); c.add_argument('--repeat', action='store_true', help='again and again, until a button is pressed')
     c = s.add_parser('start'); c.add_argument('game'); c.add_argument('--test', action='store_true', help='without your save, and nothing is written to /saves')
     c = s.add_parser('play'); c.add_argument('steps', nargs='+'); c.add_argument('--hold', action='store_true', help='the game stands still afterwards')
     s.add_parser('resume'); s.add_parser('reset')
@@ -367,7 +370,7 @@ def main():
         plan = []
         for f in opt.files:
             if not os.path.isfile(f): raise Error(f + ': no such file on the PC')
-            folder = opt.to or ('/games' if f.lower().endswith('.nes') else '/saves' if re.search(r'\.(srm|ss\d|fc\d|ss\d\.bmp)$', f.lower()) else None)
+            folder = opt.to or ('/games' if f.lower().endswith('.nes') else '/playback' if f.lower().endswith('.btn') else '/saves' if re.search(r'\.(srm|ss\d|fc\d|ss\d\.bmp)$', f.lower()) else None)
             if not folder: raise Error(f + ': which folder? Use --to')
             plan.append((f, card_path(folder), card_path(folder + '/' + os.path.basename(f))))
     if opt.cmd == 'get':
@@ -410,6 +413,9 @@ def main():
         elif opt.cmd == 'start':
             try: b.request('o' if opt.test else 'O', b.name(card_path(opt.game)), opt.game, 5)
             except Status as e: raise Status(e.code, opt.game, DENIED if opt.test else {}) from None
+        elif opt.cmd == 'playback':
+            try: b.request('B', bytes([opt.repeat]) + b.name(card_path(opt.file)) + b'\0' + b.name(card_path(opt.game)), opt.game, 5)
+            except Status as e: raise Status(e.code, opt.game, {100: 'not possible, or the board needs firmware build 26', 101: 'the playback file is missing or damaged'}) from None
         elif opt.cmd == 'rm':
             for f in paths:
                 try: b.rm(f)

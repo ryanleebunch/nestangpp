@@ -9,6 +9,7 @@
 #include "picorv32.h"
 #include "fatfs/ff.h"
 #include "firmware.h"
+#include "playback.h"
 
 uint32_t CORE_ID;
 #define CORE_NES 1
@@ -270,7 +271,7 @@ bool reset_buttons(int joy1) {
 
 // Wait for the answer to a question: true for NES B. NES A or no answer for `timeout` ms is no.
 // The menu selects with NES A, so a button held a little too long does not count as yes
-static bool confirm_with_b(int timeout) {
+bool confirm_with_b(int timeout) {
     int joy1, joy2, joy;
     bool released = false;
     int start = time_millis();
@@ -1104,6 +1105,8 @@ int loadnes(int rom) {
     core_running = true;
 
     overlay(0);		// turn off OSD
+    if (playback_armed)
+        playback_start();
 
 loadnes_snes_end:
     core_ctrl(0);   // turn off game loading, this starts the core
@@ -1799,7 +1802,7 @@ static bool bmp_show(const char *path) {
 }
 
 // Write a file from two parts in memory. A file that is not complete is deleted
-static int write_file(const char *path, const void *a, int size_a, const void *b, int size_b) {
+int write_file(const char *path, const void *a, int size_a, const void *b, int size_b) {
     FIL f;
     unsigned int bw = 0, bw2 = 0;
     int r = f_open(&f, path, FA_WRITE | FA_CREATE_ALWAYS);
@@ -2571,9 +2574,14 @@ int main() {
             print("4) Load state\n");
         }
         bool shots = states && fpga_build();    // older FPGA cores cannot give us the picture
+        bool plays = states && fpga_build() >= FPGA_PLAYBACK;
         if (shots) {
             cursor(2, 16);
             print("5) Save screenshot\n");
+        }
+        if (plays) {
+            cursor(2, 17);
+            print("6) Record / playback\n");
         }
         cursor(2, 18);
         print("Version: ");
@@ -2598,13 +2606,15 @@ int main() {
 
         int choice = 0;
         for (;;) {
-            int r = joy_choice(12, shots ? 5 : states ? 4 : 2, &choice, OSD_KEY_CODE);
+            int r = joy_choice(12, plays ? 6 : shots ? 5 : states ? 4 : 2, &choice, OSD_KEY_CODE);
             if (serial_load[0]) choice = -1;
             if (r == 1 || choice < 0) break;
         }
 
         if (choice < 0) {
             load_from_pc();
+            if (playback_armed)
+                playback_run(OSD_KEY_CODE);
         } else if (choice == 0) {
             int rom;
             delay(300);
@@ -2621,6 +2631,8 @@ int main() {
                 close_menu();
         } else if (choice == 4) {
             nes_screenshot();               // the game stays frozen and the menu open
+        } else if (choice == 5) {
+            playback_menu(OSD_KEY_CODE);             // the game is started in the next round, see serial_load
         }
     }
 }

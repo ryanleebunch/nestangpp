@@ -282,6 +282,29 @@ def shot_test(tag, name):
                 ('' if clean else ', ERRORS ON THE CARD') + (', full card refused' if full else ', FULL CARD WRONG'))
 
 
+def playback_test(tag, name):
+    """"6) Record / playback": record a game with some buttons, save it, and play it twice. The work RAM must be the same in every picture,
+    also with the first start after power-on"""
+    path, data = rom_data(name)
+    t, ITEM, img, ram = load_ms(data) + 600, 5, new_card(tag, data), f'{opt.out}/{tag}.ram'
+    keys = menu_presses(t, ITEM) + press(t + 1900, 'a')                                             # "Record a new game", starts at about t + 2300
+    keys += press(t + 4300, 'start', 83) + press(t + 4600, 'select', 47) + press(t + 4800, 'start', 61) + press(t + 5100, 'right+b', 333)
+    keys += press(t + 5600, 'select+right', 80) + press(t + 6200, 'a') + press(t + 7100, 'a')       # stop, save, close the message
+    keys += menu_presses(t + 7800, ITEM)[2:] + press(t + 9600, 'down', 50) + press(t + 10000, 'start')  # the menu is still open. Play it again and again
+    text = simulate(tag, img, keys + ['--ms', f'{t + 18800:.0f}', '--ram-log', ram])
+    d = open(ram, 'rb').read(); os.remove(ram)
+    d = [d[i:i + 2048] for i in range(0, len(d) - 2047, 2048)]
+    pictures = [int(x) for x in re.findall(r'Recording stopped: (\d+) of', text)]
+    done = re.findall(r'Playback finished: (\d+) of (\d+) pictures in \d+ ms, (\d+) late', text)
+    if len(pictures) != 1 or len(done) != 2 or any(a != b or c != '0' for a, b, c in done): return False, f'recorded {pictures}, played {done}'
+    n = pictures[0] - 2
+    starts = [i for i in range(1, len(d)) if not any(d[i]) and any(d[i - 1])] or [0]                # loadnes() clears the memory
+    starts = [i for i in starts if len(d) - i >= n][-3:]
+    first = d[starts[0]:starts[0] + n]
+    same = [sum(a == b for a, b in zip(first, d[i:i + n])) for i in starts[1:]]
+    return len(same) == 2 and all(x == n for x in same) and len(set(first)) > n // 2, f'recorded {n} pictures, the same when played: {same}'
+
+
 def eeprom_test(tag, chip):
     """A test ROM writes to the EEPROM. The values must reach the save file and be there after a restart"""
     img, got = new_card(tag, make_rom(chip == '24C01')), []
@@ -342,7 +365,7 @@ def update_test(tag, case):
 
 def run(test):
     kind, name = test
-    funcs = {'pad': pad_test, 'slots': slots_test, 'game': game_test, 'freeze': freeze_test, 'menu': menu_test, 'shot': shot_test, 'eeprom': eeprom_test, 'update': update_test}
+    funcs = {'pad': pad_test, 'slots': slots_test, 'game': game_test, 'freeze': freeze_test, 'menu': menu_test, 'shot': shot_test, 'playback': playback_test, 'eeprom': eeprom_test, 'update': update_test}
     tag = kind + '_' + re.sub(r'\W+', '_', os.path.splitext(os.path.basename(name))[0] if kind not in ('eeprom', 'update', 'slots') else name)[:40].strip('_')
     t0 = time.time()
     try: ok, info = funcs[kind](tag, name)
@@ -385,7 +408,7 @@ def main():
 
     if opt.games: tests = [('game', g) for g in opt.games]
     else:
-        tests = [('slots', 'save'), ('slots', 'overwrite'), ('slots', 'full'), ('slots', 'fceux'), ('slots', 'own'), ('menu', SMB3), ('shot', SMB), ('game', SMB3), ('game', CV3), ('game', CRISIS), ('freeze', SMB), ('pad', SMB)]
+        tests = [('slots', 'save'), ('slots', 'overwrite'), ('slots', 'full'), ('slots', 'fceux'), ('slots', 'own'), ('menu', SMB3), ('shot', SMB), ('game', SMB3), ('game', CV3), ('game', CRISIS), ('freeze', SMB), ('pad', SMB), ('playback', SMB)]
         tests += [('update', c) for c in ('FPGA: good', 'FPGA: write error', 'FPGA: cut file', 'FPGA: other board', 'firmware: good',
                                           'firmware: write error', 'firmware: cut file', 'firmware: damaged')]
         if opt.full:

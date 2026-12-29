@@ -74,7 +74,7 @@ static void usage() {
         "  --state-test T:N    save the NES at T, run N frames, restore it, and check that it does the same again\n"
         "  --load-state T:FILE load a save state file (.ss1) of a mapper 0 game at T, without the menu\n"
         "  --save-state N:FILE save one N frames later at the start of vertical blank, for tools/fcs.py. Stops then without --ram-log\n"
-        "  --ram-log FILE      write the NES work RAM once per frame after --load-state\n"
+        "  --ram-log FILE      write the NES work RAM once per frame, from the start or after --load-state\n"
         "  --trace FILE        write an .fst waveform (needs a TRACE=1 build)\n"
         "  --trace-from T, --trace-to T    limit the waveform to a time window\n");
 }
