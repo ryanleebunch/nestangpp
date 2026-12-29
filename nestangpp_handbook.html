@@ -33,7 +33,7 @@ file transfer and control from a PC, and the simulator and board tests behind it
 <h1 class="part" id="part1">Part 1: Using it</h1>
 <p>For playing on the board: installing, controllers, saves, games, and the connection to a PC.</p>
 <h2 id="status">Status</h2>
-<p><strong>It works on the board.</strong> The finished files are in <a href="release/README.md"><code>release/</code></a>.</p>
+<p><strong>It works on the board.</strong> The finished files are in <a href="https://github.com/ryanleebunch/nestangpp/blob/master/release/README.md"><code>release/</code></a>.</p>
 <div class="t"><table><tr><th>What</th><th>State on the board</th></tr>
 <tr><td>Loading games from the SD card, original NES controllers through level shifters, menu in a game with Select + Right</td><td>Works</td></tr>
 <tr><td><a href="#battery">Battery saves</a></td><td>Work. A saved game in Zelda survives switching the power off and on</td></tr>
@@ -46,7 +46,7 @@ file transfer and control from a PC, and the simulator and board tests behind it
 <tr><td><a href="#accuracy">Accuracy</a></td><td>AccuracyCoin passes all 147 tests. It was 123 before the fixes</td></tr></table></div>
 <p>SD cards must be formatted as FAT32. Everything that is known not to work is under <a href="#openissues">Known faults</a>.</p>
 <h2 id="tryit">Putting it on the board</h2>
-<p>The board needs two files, the bitstream (the FPGA design) and the firmware, and a FAT32 SD card with <code>.nes</code> files. Both files are in <code>release/</code>, with short <a href="release/README.md">instructions</a>. Run the commands in that folder. After a build of your own, use the <a href="#gowin">new bitstream</a> and <code>firmware/firmware.bin</code>.</p>
+<p>The board needs two files, the bitstream (the FPGA design) and the firmware, and a FAT32 SD card with <code>.nes</code> files. Both files are in <code>release/</code>, with short <a href="https://github.com/ryanleebunch/nestangpp/blob/master/release/README.md">instructions</a>. Run the commands in that folder. After a build of your own, use the <a href="#gowin">new bitstream</a> and <code>firmware/firmware.bin</code>.</p>
 <ol>
 <li><strong>Write the firmware:</strong>
 <pre><code>openFPGALoader -b tangnano20k -f --offset 0x500000 firmware.bin</code></pre></li>
@@ -96,7 +96,7 @@ simulator, see <a href="#gamepad">Gamepad input</a>.</p>
 The Home button on 8BitDo controllers sends the same buttons.</li>
 </ul>
 <h3>Wiring</h3>
-<p>The pins match the level shifter diagram in <a href="doc/NESGamepad.md"><code>doc/NESGamepad.md</code></a>:</p>
+<p>The pins match the level shifter diagram in <a href="https://github.com/ryanleebunch/nestangpp/blob/master/doc/NESGamepad.md"><code>doc/NESGamepad.md</code></a>:</p>
 <div class="t"><table><tr><th>Signal</th><th>Wire color in the diagram</th><th>Joystick 1 pin</th><th>Joystick 2 pin</th></tr>
 <tr><td>Clock</td><td>Purple</td><td>27</td><td>26</td></tr>
 <tr><td>Latch</td><td>Blue</td><td>28</td><td>29</td></tr>

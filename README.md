@@ -15,7 +15,7 @@ New in NESTang++:
 - Files to and from the SD card over USB, with Y-modem or `tools/nestang.py`
 - Updates of the FPGA design and the firmware from the SD card
 
-**The full description is the [NESTang++ Handbook](nestangpp_handbook.html).** Download it and open it in a browser. It also lists the
+**The full description is the [NESTang++ Handbook](https://ryanleebunch.github.io/nestangpp/nestangpp_handbook.html).** It also lists the
 mappers and known faults, and explains how everything works and how to build and test it.
 
 ## What you need

@@ -37,4 +37,4 @@ If that happens, run both commands again.
 
 To try the FPGA design without writing it to the flash, leave out `-f`. It is gone when the board is turned off. It needs the firmware in the flash.
 
-How to go on is in the [README](../README.md) and in the [NESTang++ Handbook](../nestangpp_handbook.html).
+How to go on is in the [README](../README.md) and in the [NESTang++ Handbook](https://ryanleebunch.github.io/nestangpp/nestangpp_handbook.html).
