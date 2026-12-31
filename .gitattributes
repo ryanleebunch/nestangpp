@@ -1,0 +1,5 @@
+# For the language statistics on GitHub
+# Gowin bitstreams, not F#
+*.fs -linguist-detectable
+# FatFs library, not our code
+firmware/fatfs/** linguist-vendored
