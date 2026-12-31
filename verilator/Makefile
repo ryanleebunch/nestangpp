@@ -1,6 +1,6 @@
 # Verilator simulation of nestang_top as configured in nestang_nano20k_picorv32.gprj. See README.md.
 
-VERILATOR ?= $(shell command -v verilator || echo /usr/local/bin/verilator)
+VERILATOR ?= verilator
 ROOT      := $(abspath ..)
 GPRJ      ?= $(ROOT)/nestang_nano20k_picorv32.gprj
 FIRMWARE  ?= $(ROOT)/firmware/firmware.bin

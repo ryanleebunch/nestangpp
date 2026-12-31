@@ -13,7 +13,7 @@ Needs Verilator 5, SDL2 (`libsdl2-dev`), mtools and xxd. The firmware is built i
 Without games of your own, the free puzzle nes15 is on the card. To use yours:
 
     mkdir -p sdcard; cp some_game.nes sdcard/
-    make sdimage                            # or: make sdimage SD_DIR=~/roms SD_MB=256
+    make sdimage                            # or: make sdimage SD_DIR=roms SD_MB=256
 
 | Variable   | Default                                    |                                            |
 |------------|--------------------------------------------|--------------------------------------------|
@@ -29,11 +29,11 @@ simulation runs at about 1/40 of real time.
 
 Runs without a window can be scripted. This loads the first ROM on the card and takes a screenshot:
 
-    make run ARGS="--headless --fast-boot --ms 2900 --press 500:a --press 1150:down:60 --press 1500:a --shot 2800:/tmp/game.bmp"
+    make run ARGS="--headless --fast-boot --ms 2900 --press 500:a --press 1150:down:60 --press 1500:a --shot 2800:$PWD/game.bmp"
 
 Waveform of 10 ms around the start of the firmware (view with gtkwave):
 
-    make run TRACE=1 ARGS="--headless --fast-boot --ms 12 --trace /tmp/boot.fst"
+    make run TRACE=1 ARGS="--headless --fast-boot --ms 12 --trace $PWD/boot.fst"
 
 ## Tests for save states
 

@@ -513,7 +513,7 @@ The board does not need a PC: it also works from a USB charger. The same connect
 <tr><td><code>tools/nestang.py get "/saves/Zelda.srm"</code></td><td>Copies from the card to the current folder, or to <code>--to folder</code></td></tr>
 <tr><td><code>tools/nestang.py mv "/games/A.nes" /old</code></td><td>Moves files or folders to another folder, or renames one: <code>mv /games/A.nes /games/B.nes</code>. Never replaces a file.</td></tr>
 <tr><td><code>tools/nestang.py rm "/games/Old.nes"</code></td><td>Deletes files or empty folders, after a question. <code>--yes</code> does not ask.</td></tr>
-<tr><td><code>tools/nestang.py backup</code></td><td>Copies all files in <code>/saves</code> to <code>~/nestang_saves/</code>, in a new folder with date and time</td></tr>
+<tr><td><code>tools/nestang.py backup</code></td><td>Copies all files in <code>/saves</code> to <code>nestang_saves/</code> in the project folder, in a new folder with date and time</td></tr>
 <tr><td><code>tools/nestang.py log</code></td><td>Shows the log messages</td></tr></table></div>
 <ul>
 <li>It works in any menu and during a game. A running game stands still until the transfer ends.</li>
@@ -1831,9 +1831,9 @@ The <strong>Run All</strong> toolbar button also works. It takes a minute or two
 <p>Then <a href="#tryit">put it on the board</a>.</p>
 <h3>Build from the command line</h3>
 <p>This gives the same bitstream. The two settings in front work around a font library conflict and the lack of a display.
-They may not be needed on your computer. Run it from the project folder:</p>
-<pre><code>printf 'open_project nestang_nano20k_picorv32.gprj\nrun all\n' &gt; /tmp/build.tcl
-LD_PRELOAD=/lib/x86_64-linux-gnu/libfreetype.so.6 QT_QPA_PLATFORM=minimal ~/gowin/IDE/bin/gw_sh /tmp/build.tcl</code></pre>
+They may not be needed on your computer. Run it from the project folder, with the folder <code>IDE/bin</code> of Gowin in the <code>PATH</code>:</p>
+<pre><code>printf 'open_project nestang_nano20k_picorv32.gprj\nrun all\n' &gt; build.tcl
+LD_PRELOAD=$(ldconfig -p | awk '/libfreetype.so.6 .*x86-64/{print $NF; exit}') QT_QPA_PLATFORM=minimal gw_sh build.tcl</code></pre>
 <h3 id="room">Room on the chip</h3>
 <p>All builds meet timing. The tightest number is the logic blocks.</p>
 <div class="t"><table><tr><th></th><th>Released version</th></tr>
@@ -1845,7 +1845,7 @@ LD_PRELOAD=/lib/x86_64-linux-gnu/libfreetype.so.6 QT_QPA_PLATFORM=minimal ~/gowi
 <h2 id="fwbuild">Building the firmware</h2>
 <p>The compiler, <a href="https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack">xPack riscv-none-elf-gcc</a>
 13.2.0-2, needs about 2 GB. <code>firmware/Makefile</code>
-uses <code>riscv-none-elf-gcc</code> from the <code>PATH</code>, and otherwise looks in <code>/opt/xPacks</code>. Another place can be given with <code>make RISCV=...</code></p>
+uses <code>riscv-none-elf-gcc</code> from the <code>PATH</code>. Another place can be given with <code>make RISCV=...</code></p>
 <pre><code>cd firmware
 make
 cd ../verilator
@@ -1858,7 +1858,7 @@ terminal.</p>
 <p><strong>The simulator:</strong> the <code>verilator/</code> directory simulates <code>nestang_top</code> as configured in
 <code>nestang_nano20k_picorv32.gprj</code>. The real firmware
 boots from SPI flash, shows the menu, reads the SD card, loads a ROM and starts the game.</p>
-<pre><code>cd ~/nestangpp/verilator
+<pre><code>cd verilator
 make run ARGS="--fast-boot"</code></pre>
 <p>This builds the simulator if needed and opens a window. It runs at about 1/40 of real time, so the menu text takes
 5 to 10 seconds and the <code>&gt;</code> cursor up to about 20 seconds. The firmware ignores buttons until the
@@ -1897,10 +1897,10 @@ ones, not keyboard keys: <code>up down left right a b x y l r start select</code
 <h3>Without a window</h3>
 <p>Combine scripted presses with <code>--headless</code> and <code>--shot TIME:FILE</code>. This loads the first ROM on
 the card and saves a picture of it, in about two minutes:</p>
-<pre><code>make run ARGS="--headless --fast-boot --ms 2900 --press 500:a --press 1150:down:60 --press 1500:a --shot 2800:/tmp/game.bmp"</code></pre>
+<pre><code>make run ARGS="--headless --fast-boot --ms 2900 --press 500:a --press 1150:down:60 --press 1500:a --shot 2800:$PWD/game.bmp"</code></pre>
 <h3>Waveforms</h3>
-<pre><code>make run TRACE=1 ARGS="--headless --fast-boot --ms 12 --trace /tmp/boot.fst"
-gtkwave /tmp/boot.fst</code></pre>
+<pre><code>make run TRACE=1 ARGS="--headless --fast-boot --ms 12 --trace $PWD/boot.fst"
+gtkwave boot.fst</code></pre>
 <h3>Options</h3>
 <div class="t"><table>
 <tr><th>In <code>ARGS</code></th><th>Effect</th></tr>
@@ -1922,12 +1922,12 @@ gtkwave /tmp/boot.fst</code></pre>
 <p><code>sd.img</code> is listed in <code>.gitignore</code>, so the games will not be committed by accident.</p>
 <h3 id="sdimage">Use a different image</h3>
 <p>Set <code>SD_IMG</code>. There is no need to rename or replace <code>sd.img</code>:</p>
-<pre><code>make run SD_IMG=~/my_card.img ARGS="--fast-boot"</code></pre>
+<pre><code>make run SD_IMG=my_card.img ARGS="--fast-boot"</code></pre>
 <p>The image is read once at startup, so quit and restart to change cards. If the file does not exist,
 <code>make run</code> tries to create it from the <code>sdcard/</code> folder, so check the name for typos.</p>
 <h3>Make an image</h3>
 <p>Put the games in a folder (subfolders work too) and give the image its own name:</p>
-<pre><code>make sdimage SD_IMG=puzzle.img SD_DIR=~/puzzle_games
+<pre><code>make sdimage SD_IMG=puzzle.img SD_DIR=puzzle_games
 make run SD_IMG=puzzle.img ARGS="--fast-boot"</code></pre>
 <ul>
 <li><strong>Size:</strong> 64 MB by default. For more games, add for example <code>SD_MB=256</code> to the
@@ -2002,7 +2002,7 @@ system errors</td><td>Test ROMs and <code>fsck</code></td></tr>
 <tr><td>Gowin build</td><td>It fits, and there are no timing violations</td><td>The Gowin report</td></tr></table></div>
 <h3 id="regression">Regression tests</h3>
 <p>One command runs the regression tests and prints a result for each. Its exit code is 0 only if all of them ran and passed:</p>
-<pre><code>cd ~/nestangpp/verilator/tests
+<pre><code>cd verilator/tests
 ./run_tests.py               # quick set
 ./run_tests.py --full        # also EEPROM saves and all games in test_roms/, an hour or more
 ./run_tests.py 016a 024a     # only these games</code></pre>
@@ -2025,16 +2025,16 @@ the board.</li>
 <p>The full simulator needs minutes for each test. <code>verilator/nes_bench/</code> has only the NES core and a simple memory, no menu, SD card or HDMI, and runs several frames per second on each processor core. It gives the same AccuracyCoin error codes as the board, so
 every failure could be repeated and fixed on the PC, and the board was only needed for the final check. All of AccuracyCoin takes about half an hour, a single test under a minute.</p>
 <pre><code>cd verilator/nes_bench
-./build.sh /tmp/bench
-./accuracycoin.py /tmp/bench/Vtop 14 19.5-6         # page 14, and tests 5 and 6 of page 19
-./test_roms.py /tmp/bench/Vtop --good ~/results/board</code></pre>
+./build.sh obj
+./accuracycoin.py obj/Vtop 14 19.5-6         # page 14, and tests 5 and 6 of page 19
+./test_roms.py obj/Vtop --good results/board</code></pre>
 <p>Its <code>README.md</code> has the details and says where the ROMs come from. Passing here is not enough: one mistake, a wire used before its declaration, worked in Verilator and was only visible in the warnings of the Gowin build.</p>
 <h3 id="boardauto">Automatic board tests</h3>
 <p><code>tools/board_tests.py</code> compares two FPGA or firmware builds on the real board. Run it before and after flashing:</p>
-<pre><code>tools/board_tests.py games ~/results/old /games      # 48 games take about 12 minutes
-tools/board_tests.py games ~/results/new /games      # after flashing
-tools/board_tests.py compare ~/results/old ~/results/new
-tools/board_tests.py roms ~/results/roms             # 81 test ROMs</code></pre>
+<pre><code>tools/board_tests.py games results/old /games      # 48 games take about 12 minutes
+tools/board_tests.py games results/new /games      # after flashing
+tools/board_tests.py compare results/old results/new
+tools/board_tests.py roms results/roms             # 81 test ROMs</code></pre>
 <ul><li>For each game it presses the same buttons at the same frames and keeps two pictures and the work RAM. It uses <a href="#testmode">test mode</a>.</li>
 <li>Two runs of the same build are not quite the same, because the game already runs for a moment before the first counted frame. In 8 games run twice, at most 32 of 2048 bytes and 1.3% of a picture differed. After a real change, up to 241 bytes and 1.7% of the second picture did,
 and more in title screens caught in a fade. So look at the pictures with the largest differences.</li>
@@ -2058,17 +2058,17 @@ and more in title screens caught in a fade. So look at the pictures with the lar
 <p><code>verilator/tests/serial_test.py</code> tests the <a href="#terminal">typed commands and Y-modem</a> against <code>sb</code> and <code>rb</code>, which were written by others. It compiles the same C files of the firmware as a program for the PC, with an image file as the SD card, so it needs a minute instead of an hour. It checks files from 0 bytes to 40 KB in both directions, difficult contents and names, every command, 1 of 4,000 bytes damaged, memory errors, and that <code>nestang.py</code> still works. With <code>--port</code> it tests the simulator or the real board.</p>
 <p>The simulator can offer its serial port to the real PC program, with <code>--serial NAME</code>. <code>--serial-noise N</code> damages 1 of N bytes on purpose. Tested this way: list, send and fetch files, existing and missing files,
 a transfer during Zelda, the PC program killed halfway, the game list showing a new file, and 1 of 700 bytes damaged.</p>
-<div class="t"><pre>verilator/obj_dir/Vnestang_top ... --serial /tmp/nes.tty
-tools/nestang.py --port /tmp/nes.tty --port-shared --slow 60 ls /</pre></div>
+<div class="t"><pre>verilator/obj_dir/Vnestang_top ... --serial $PWD/nes.tty
+tools/nestang.py --port nes.tty --port-shared --slow 60 ls /</pre></div>
 <h2 id="emulators">Comparing with emulators</h2>
 <p>Two emulators show what is right: FCEUX quickly, Mesen2 exactly.</p>
 <h3 id="fceux">Comparing with FCEUX</h3>
 <p>The other tests show whether the core does the same thing twice, not whether it is right. The emulator <a href="https://fceux.com">FCEUX</a>
-(<a href="https://github.com/TASEmulators/fceux">source</a>, installed as <code>/usr/games/fceux</code>) shows how a game should look. It needs less than a second for what
+(<a href="https://github.com/TASEmulators/fceux">source</a>, started as <code>fceux</code> from the <code>PATH</code>) shows how a game should look. It needs less than a second for what
 takes the simulator many minutes.</p>
 <ol>
 <li><strong>Check the header.</strong> FCEUX knows many files with a wrong header and corrects them silently. The script prints the corrections:
-<pre><code>cd ~/nestangpp/verilator/tests
+<pre><code>cd verilator/tests
 ./fceux_ref.py --headers            # all of test_roms/
 ./fceux_ref.py --headers game.nes   # one file</code></pre>
 If it reports one, correct a copy of the file before looking for a bug in the core.</li>
@@ -2097,7 +2097,7 @@ the script checks that it finished its work first.</p>
 <tr><td>Super Mario Bros., World 1</td><td>Same work RAM as the board after 11,336 frames</td><td>The same</td></tr>
 <tr><td>Donkey Kong from a state of the board</td><td>Random numbers differ because of the DMA</td><td>60 of 60 work RAM dumps the same, or one instruction apart</td></tr>
 <tr><td>AccuracyCoin</td><td>Not tried</td><td>128 of 147. So Mesen2 is not perfect either</td></tr></table></div>
-<p><code>verilator/nes_bench/mesen_ref.py --out DIR --frames 900 game.nes</code> takes a picture without a window and with its own settings. Mesen2 was built from its source in <code>~/Mesen2</code>. Its code (GPL) was only read to understand the behavior, nothing was copied.
+<p><code>verilator/nes_bench/mesen_ref.py --out DIR --frames 900 game.nes</code> takes a picture without a window and with its own settings. The program is <code>Mesen</code> in the <code>PATH</code>, or the one given with <code>--mesen</code>. Its code (GPL) was only read to understand the behavior, nothing was copied.
 It does not read FCEUX save states. Donkey Kong started from reset does not match the board, and the reason is not known.</p>
 <h2 id="accuracy">Accuracy: NES test ROMs and the fixes</h2>
 <p>Test ROMs are small programs that check whether a console behaves exactly like a real NES. 81 of them ran on the board, started <a href="#remote">from the PC</a>. The failures led to six fixes in several parts of the NES, and to <a href="#ppufixes">more in the PPU</a>. The first column shows an earlier version of NESTang++, before these fixes.</p>

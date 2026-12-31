@@ -4,11 +4,14 @@ The full simulator in `verilator/` runs everything: menu, SD card, HDMI. This on
 runs several frames per second. It is meant for test ROMs and for trying changes to `nes.v`, `ppu.v` and `apu.v`. It cannot find problems
 with the menu, saves, SDRAM, HDMI or the chips of the mappers it leaves out. For those, use `../tests/run_tests.py` and the board.
 
-    ./build.sh /tmp/bench                    # from ../../src. A second argument names another source folder
-    ./build.sh /tmp/bench ../../src --all-mappers
-    ./accuracycoin.py /tmp/bench/Vtop 14 19.5-6
-    ./test_roms.py /tmp/bench/Vtop --good ~/results/board
-    ./mesen_ref.py --out /tmp/mesen --frames 900 game.nes
+    ./build.sh obj                           # from ../../src. A second argument names another source folder
+    ./build.sh obj ../../src --all-mappers
+    ./accuracycoin.py obj/Vtop 14 19.5-6
+    ./test_roms.py obj/Vtop --good results/board
+    ./mesen_ref.py --out out_mesen --frames 900 game.nes
+
+The ROMs are expected in `nes_test_roms/` in the project folder (`--rom`, `--roms`), or in the folder `NESTANG_CLAUDE` if that is set.
+Mesen2 is started as `Mesen` from the `PATH`. `--mesen` gives another place.
 
 | File | Purpose |
 | --- | --- |

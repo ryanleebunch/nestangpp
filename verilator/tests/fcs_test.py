@@ -55,7 +55,7 @@ def fceux(rom, frames, plan, state=None, save=0, warm=5):
         env = dict(os.environ, HOME=tmp, QT_QPA_PLATFORM='offscreen', SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
         for v in ('DISPLAY', 'WAYLAND_DISPLAY'): env.pop(v, None)
         for attempt in range(4):            # it sometimes crashes without a window
-            try: subprocess.run(['/usr/games/fceux', '--sound', '0', '--loadlua', tmp + '/run.lua', tmp + '/game.nes'], env=env, timeout=90,
+            try: subprocess.run(['fceux', '--sound', '0', '--loadlua', tmp + '/run.lua', tmp + '/game.nes'], env=env, timeout=90,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except subprocess.TimeoutExpired: continue
             if os.path.exists(tmp + '/last.gd'): break

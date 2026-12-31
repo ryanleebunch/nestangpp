@@ -83,7 +83,7 @@ def main():
     p.add_argument('--press', action='append', default=[], metavar='T:BTNS[:D]', help="as in the simulator, but T counts from the start of the game")
     p.add_argument('--shot', default='2000,5000,10000,15000', help='times in ms (default %(default)s)')
     p.add_argument('--out', default=HERE + '/out', help='folder for the pictures (default %(default)s)')
-    p.add_argument('--fceux', default='/usr/games/fceux')
+    p.add_argument('--fceux', default='fceux')
     p.add_argument('--timeout', type=int, default=120)
     opt = p.parse_args()
     if opt.headers:

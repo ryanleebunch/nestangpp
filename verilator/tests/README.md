@@ -39,7 +39,7 @@ Nothing checks whether the picture or the sound is right. Look at the `.bmp` fil
     ./fceux_ref.py --headers                 # games in test_roms/ whose header FCEUX corrects
     ./fceux_ref.py 066b --press 8300:start --shot 5000,10000     # times in ms from the start of the game
 
-The buttons have the same names as in the simulator (`b` is NES A, `y` is NES B). It needs `/usr/games/fceux` 2.6 (`--fceux`).
+The buttons have the same names as in the simulator (`b` is NES A, `y` is NES B). It needs `fceux` 2.6 in the `PATH`, or `--fceux`.
 The pictures go to `out/fceux_*.png` and have to be compared by eye. How to use it to find a bug is described under
 "Comparing with FCEUX" in `nestangpp_handbook.html`.
 
@@ -48,7 +48,7 @@ The pictures go to `out/fceux_*.png` and have to be compared by eye. How to use 
 `save_ram_test.py` checks whether games can write to their own save memory (`$6000-$7FFF`, battery saves). FCEUX looks for button presses that
 make a game write there, the core plays the same in `nes_bench`, and each write that the mapper refuses is counted. Needs FCEUX.
 
-    ./save_ram_test.py                       # all games with a battery in test_roms/ and ~/nesroms
+    ./save_ram_test.py                       # all games with a battery in test_roms/ and nesroms/
     ./save_ram_test.py GAME.nes
 
 `fcs_test.py` tests `tools/fcs.py`, which converts save states. The registers of the cartridge chips are in `tools/fcs_mappers.py`.
@@ -62,6 +62,7 @@ different. The reasons are in "Save states for the FCEUX emulator" in `nestangpp
 
 ## Games
 
-The games are not in git. They are looked up in `test_roms/`, by number or file name, and then in `~/nesroms` (`--roms`). The quick set
+The games are not in git. They are looked up in `test_roms/`, by number or file name, and then in `nesroms/` (`--roms`). Both are
+in the project folder. If `NESTANG_CLAUDE` is set, `nesroms/` is looked for in that folder instead. The quick set
 needs `Super Mario Bros. (PC10).nes`, `Super Mario Bros. 3 (PC10).nes`, `Castlevania III - Dracula's Curse (U) [!].nes` and
 `023b Crisis Force.nes`. A game that is missing is reported as `SKIPPED`, and the result is then not 0.

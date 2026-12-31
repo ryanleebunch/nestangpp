@@ -17,7 +17,7 @@
 Games and ROMs that have their pictures in OUT already are left out, so an interrupted run can go on. compare needs Pillow.
 """
 import argparse, glob, os, re, subprocess, sys, time
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 ROM_LIST = HERE + '/../verilator/nes_bench/test_roms.txt'
 # 200 frames for the title, then Start three times, walk and jump
 FIRST, SECOND = ['200'], ['start:6', '50', 'start:6', '60', 'start:6', '60', 'right+a:60', 'right:60', 'b:10', 'right+a:40']
@@ -183,7 +183,7 @@ c.add_argument('--after', action='store_true', help='only the state and what fol
 c = s.add_parser('load'); c.add_argument('out', metavar='DIR'); c.add_argument('folders', nargs='*', default=['/games']); c.add_argument('--only')
 c.add_argument('--fcs', action='store_true', help='load: put the .fc0 files of FCEUX on the card, so that the board converts them')
 c = s.add_parser('compare'); c.add_argument('old'); c.add_argument('new')
-c = s.add_parser('roms'); c.add_argument('out'); c.add_argument('--roms', default='~/nes_test_roms/selected')
+c = s.add_parser('roms'); c.add_argument('out'); c.add_argument('--roms', default=os.environ.get('NESTANG_CLAUDE', ROOT) + '/nes_test_roms/selected')
 opt = ap.parse_args()
 if opt.cmd == 'compare': sys.exit(compare(opt.old, opt.new))
 os.makedirs(opt.out, exist_ok=True)

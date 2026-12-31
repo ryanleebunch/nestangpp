@@ -385,7 +385,7 @@ def main():
     p.add_argument('--full', action='store_true')
     p.add_argument('--shots', help='screenshot times in ms after loading')
     p.add_argument('-j', type=int, default=max(1, (os.cpu_count() or 2) - 4), help='simulators at once (default %(default)s)')
-    p.add_argument('--roms', default='~/nesroms', help='second place to look for games (default %(default)s)')
+    p.add_argument('--roms', default=os.environ.get('NESTANG_CLAUDE', ROOT) + '/nesroms', help='second place to look for games (default %(default)s)')
     p.add_argument('--firmware', default=ROOT + '/firmware/firmware.bin')
     p.add_argument('--sim', help='simulator to use, instead of building the current source')
     p.add_argument('--out', default=HERE + '/out', help='logs and pictures (default %(default)s)')

@@ -11,7 +11,7 @@ from PIL import Image
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument('roms', nargs='+'); ap.add_argument('--out', required=True); ap.add_argument('--frames', type=int, default=900)
 ap.add_argument('--press', action='append', default=[], help='FRAME:BUTTON, held for 10 frames')
-ap.add_argument('--mesen', default='~/Mesen2/bin/linux-x64/Release/linux-x64/publish/Mesen')
+ap.add_argument('--mesen', default=os.environ.get('MESEN', 'Mesen'), help='the program, if it is not in the PATH. Or set MESEN')
 opt = ap.parse_args(); out = os.path.abspath(opt.out); home = out + '/mesen_home'
 if not os.path.exists(home):
     old = os.path.expanduser('~/.config/Mesen2/settings.json'); os.makedirs(home + '/.config/Mesen2')

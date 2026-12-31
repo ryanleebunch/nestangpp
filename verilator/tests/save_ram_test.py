@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Can games write to their own save memory ($6000-$7FFF)? Compares the NES core with FCEUX.
 
-  save_ram_test.py [GAME.nes ...]    without names: all games with a battery in test_roms/ and ~/nesroms
+  save_ram_test.py [GAME.nes ...]    without names: all games with a battery in test_roms/ and nesroms/ (--roms)
   save_ram_test.py --only-find       only step 1
 
 1. FCEUX plays each game with many random button sequences. The one after which the most bytes of the save memory were written is
@@ -64,7 +64,7 @@ def find(rom, name):
         for v in ('DISPLAY', 'WAYLAND_DISPLAY'): env.pop(v, None)
         rows = []
         for attempt in range(3):
-            try: subprocess.run(['/usr/games/fceux', '--sound', '0', '--loadlua', tmp + '/run.lua', tmp + '/game.nes'], env=env, timeout=240, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try: subprocess.run(['fceux', '--sound', '0', '--loadlua', tmp + '/run.lua', tmp + '/game.nes'], env=env, timeout=240, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except subprocess.TimeoutExpired: pass
             if os.path.exists(tmp + '/found'): rows = [tuple(map(int, l.split())) for l in open(tmp + '/found') if len(l.split()) == 3]
             if len(rows) >= min(8, opt.tries): break
@@ -122,7 +122,7 @@ def games():
 def main():
     global opt
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('games', nargs='*'); p.add_argument('--roms', default='~/nesroms'); p.add_argument('--out', default=HERE + '/out/saves')
+    p.add_argument('games', nargs='*'); p.add_argument('--roms', default=os.environ.get('NESTANG_CLAUDE', ROOT) + '/nesroms'); p.add_argument('--out', default=HERE + '/out/saves')
     p.add_argument('-j', type=int, default=max(1, (os.cpu_count() or 2) - 4)); p.add_argument('--frames', type=int, default=1500); p.add_argument('--tries', type=int, default=40)
     p.add_argument('--bench', help='Vtop, instead of building it'); p.add_argument('--timeout', type=int, default=3000); p.add_argument('--only-find', action='store_true')
     opt = p.parse_args(); os.makedirs(opt.out, exist_ok=True)

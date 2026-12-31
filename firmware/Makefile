@@ -4,8 +4,8 @@
 #
 TARGET_ELF = firmware.elf
 TARGET_BIN = firmware.bin
-#RISCV = /opt/xpack-riscv-none-elf-gcc-13.2.0-2/bin/riscv-none-elf
-RISCV ?= $(if $(shell command -v riscv-none-elf-gcc),riscv-none-elf,/opt/xPacks/xpack-riscv-none-elf-gcc-13.2.0-2/bin/riscv-none-elf)
+# If the compiler is not in the PATH: make RISCV=/folder/bin/riscv-none-elf
+RISCV ?= riscv-none-elf
 CC = $(RISCV)-gcc
 OBJCOPY = $(RISCV)-objcopy
 OBJDUMP = $(RISCV)-objdump

@@ -351,7 +351,7 @@ def main():
     c = s.add_parser('get'); c.add_argument('files', nargs='+'); c.add_argument('--to', metavar='FOLDER', default='.'); c.add_argument('--force', action='store_true', help='replace existing files')
     c = s.add_parser('rm'); c.add_argument('paths', nargs='+'); c.add_argument('--yes', action='store_true', help='do not ask')
     c = s.add_parser('mv'); c.add_argument('paths', nargs='+', metavar='path'); c.add_argument('target')
-    c = s.add_parser('backup'); c.add_argument('folder', nargs='?', default='~/nestang_saves')
+    c = s.add_parser('backup'); c.add_argument('folder', nargs='?', default=os.environ.get('NESTANG_CLAUDE', os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + '/nestang_saves')
     s.add_parser('log')
     c = s.add_parser('shot'); c.add_argument('file')
     s.add_parser('text')

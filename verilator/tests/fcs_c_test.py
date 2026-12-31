@@ -139,7 +139,7 @@ def board(folder):
     """The .fc1 files that the board wrote with each .ss1. They have one more value, the mark of the firmware"""
     good = bad = 0
     for path in sorted(glob.glob(glob.escape(folder) + '/*.fc1')):
-        name = os.path.basename(path)[:-4]; found = [f for d in (ROOT + '/test_roms/*', os.path.expanduser('~/nesroms')) for f in glob.glob(d + '/' + glob.escape(name) + '.nes')]
+        name = os.path.basename(path)[:-4]; found = [f for d in (ROOT + '/test_roms/*', os.path.expanduser(os.environ.get('NESTANG_CLAUDE', ROOT) + '/nesroms')) for f in glob.glob(d + '/' + glob.escape(name) + '.nes')]
         rom, d = open(found[0], 'rb').read(), open(path, 'rb').read(); n = struct.unpack('<I', d[17:21])[0]
         st = quiet(fcs.read_ss1, path[:-3] + 'ss1', rom)
         ok = not isinstance(st, str) and d[21:25] == b'NEST' and d[:4] + struct.pack('<I', len(d) - 28) + d[8:17] + struct.pack('<I', n - 12) + d[33:] == py_export(rom, st)

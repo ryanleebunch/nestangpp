@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Runs the test ROMs of test_roms.txt in the fast test bench, longest first, and compares the pictures with known good ones.
 
-  test_roms.py obj/Vtop --good ~/results/board
+  test_roms.py obj/Vtop --good results/board
 
-ROMs are looked up below --roms by the names in test_roms.txt. Pictures to compare with are NAME.png, 256 x 240, for example from
+ROMs are looked up below --roms (nes_test_roms/selected in the project folder, or in $NESTANG_CLAUDE if that is set) by the names in test_roms.txt. Pictures to compare with are NAME.png, 256 x 240, for example from
 tools/board_tests.py. Colors may differ, shapes may not. Needs Pillow. The longest ROM takes about 10 minutes.
 """
 import argparse, concurrent.futures as cf, glob, os, subprocess
 from PIL import Image
-D = os.path.dirname(os.path.abspath(__file__))
+D = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(D))
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument('sim'); ap.add_argument('names', nargs='*', help='only ROMs with one of these words in the name')
-ap.add_argument('--good', required=True); ap.add_argument('--roms', default='~/nes_test_roms/selected')
+ap.add_argument('--good', required=True); ap.add_argument('--roms', default=os.environ.get('NESTANG_CLAUDE', ROOT) + '/nes_test_roms/selected')
 ap.add_argument('--out', default='out_test_roms'); ap.add_argument('-j', type=int, default=8, help='simulators at once')
 opt = ap.parse_args(); os.makedirs(opt.out, exist_ok=True)
 roms = {os.path.basename(f)[:-4]: f for f in glob.glob(os.path.expanduser(opt.roms) + '/**/*.nes', recursive=True)}

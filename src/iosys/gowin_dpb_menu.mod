@@ -22,5 +22,5 @@
 -write_mode_1 normal
 -speed false
 -reset_mode sync
--init_file D:\Gowin\dev\snes-experiments\10.tinysnes_m138k\src\font.mi
+-init_file font.mi
 -init_match port_A

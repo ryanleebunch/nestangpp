@@ -17,3 +17,10 @@ __pycache__/
 *.img
 firmware/firmware.bin
 firmware/firmware.elf
+
+# Folders that the tools use by default
+/nesroms/
+/nes_test_roms/
+/nestang_saves/
+/verilator/nes_bench/obj/
+/verilator/nes_bench/out_*/
