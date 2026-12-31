@@ -1,4 +1,4 @@
-nes15.hex is the NTSC version of nes15 1.0.0, a 15 puzzle for the NES, as text. Its licence:
+nes15.hex is the NTSC version of nes15 1.0.0, a 15 puzzle for the NES, as text. Its license:
 
 Copyright (c) 2011 Mathew Brenaman.  All rights reserved.
 

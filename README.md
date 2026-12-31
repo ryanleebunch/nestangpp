@@ -56,10 +56,10 @@ This replaces what is in the flash of the board now. Turn the board off and on a
 
 Only the Tang Nano 20K is supported. The files for the other boards are in the original NESTang.
 
-## Licence and thanks
+## License and thanks
 
-GPL version 3, see [COPYING](COPYING). Parts of the code have their own licences, which are in the files.
-`src/roms/nes15.hex`, the game in the simulator when you have none of your own, is a puzzle by Mathew Brenaman with a [BSD licence](src/roms/LICENSE.nes15.txt).
+GPL version 3, see [COPYING](COPYING). Parts of the code have their own licenses, which are in the files.
+`src/roms/nes15.hex`, the game in the simulator when you have none of your own, is a puzzle by Mathew Brenaman with a [BSD license](src/roms/LICENSE.nes15.txt).
 
 Thanks to nand2mario for [NESTang](doc/README_nestang.md), and to the authors of the projects it is built from. They are listed in the handbook
 under "Code origins". Much of NESTang++ was written with the help of Claude.

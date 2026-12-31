@@ -109,7 +109,7 @@ The Home button on 8BitDo controllers sends the same buttons.</li>
 <li><code>CONTROLLER_SNES</code> covers NES and SNES controllers. The code checks which kind is plugged in: after its 8 buttons
 an original NES controller reads as "pressed", and an SNES controller does not.</li>
 </ul>
-<p id="nods2"><strong>DualShock 2 controllers are not supported</strong>, unlike in the original. Their code was only free for non-commercial use, which does not fit the licence of the rest.</p>
+<p id="nods2"><strong>DualShock 2 controllers are not supported</strong>, unlike in the original. Their code was only free for non-commercial use, which does not fit the license of the rest.</p>
 <h3 id="padspeed">How fast a press reaches the game</h3>
 <p>A real NES asks the controller at the moment when the game wants to know, usually once per picture. NESTang reads the controllers by itself, because the menu needs the buttons too, and keeps the result for the game. One reading takes 0.2 ms. The original then waits 16 ms, NESTang++ only 1 ms (<code>controller_snes.v</code>):</p>
 <div class="t"><table><tr><th>1000 presses at random times, NES controller, simulator</th><th>Average delay</th><th>Longest</th></tr>
