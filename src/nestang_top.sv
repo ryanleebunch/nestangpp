@@ -98,7 +98,8 @@ wire bk_save = 0;
 
 // NES signals
 reg reset_nes = 1;
-reg reset_wait = 0;            // the game is loaded, leave reset at the next cycle of the CPU
+reg reset_wait = 0;            // the game is loaded, leave reset at a fixed point of the CPU cycle
+reg [2:0] reset_count = 0;
 reg clkref;
 wire [5:0] color;
 wire [15:0] sample;
@@ -267,7 +268,7 @@ wire [31:0] status;
 
 
 // Save states: freezes the NES, and shifts its registers out and in. scan_en=1 while it is frozen.
-localparam FPGA_BUILD = 16;     // shown in the menu. Increase it for every build that goes to a board
+localparam FPGA_BUILD = 17;     // shown in the menu. Increase it for every build that goes to a board
 localparam SCAN_LENGTH = 751;   // bits in the scan chain without the mapper, checked by --state-test in verilator
 wire [8:0] scan_mapper_bits;
 wire scan_mapper_ok;
@@ -488,16 +489,20 @@ always @(posedge clk) begin
     clkref <= ~clkref;
     // The clock dividers of the NES also run during reset. Always leave reset at the same point: otherwise a game that waits for
     // vertical blank misses it sometimes, starts one picture later, and a playback of button presses goes wrong.
+    // Six clocks after the CPU cycle: at 6 of the 12 possible points, among them 0 to 3, the test ROM sprite_overflow_tests 5 fails.
     if (~loading && loading_r)
         reset_wait <= 1;
     else if (loading && ~loading_r) begin
         reset_nes <= 1;
         reset_wait <= 0;
-    end else if (reset_wait && nes_cpu_ce) begin
+        reset_count <= 0;
+    end else if (reset_wait && reset_count == 6) begin
         reset_nes <= 0;
         reset_wait <= 0;
+        reset_count <= 0;
         clkref <= 1;
-    end
+    end else if (reset_count != 0 || reset_wait && nes_cpu_ce)
+        reset_count <= reset_count + 1'd1;
     if (~sys_resetn)
         reset_nes <= 1;
 end

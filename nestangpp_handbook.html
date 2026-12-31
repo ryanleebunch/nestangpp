@@ -258,7 +258,7 @@ Mario Bros. (mapper 0), Super Mario Bros. 3 (MMC3) and Castlevania III (MMC5). I
 </ul>
 <p><strong>How it works:</strong> the FPGA counts the pictures, at the start of line 240, just before the game reads the controllers. <code>playback_run()</code> in <code>firmware/playback.c</code> watches that counter and sets the buttons once per picture.
 Meanwhile the game does not see the real controllers. When recording, the firmware reads them and passes them on, so the file has exactly what the game saw. The file is in memory, so the SD card is not needed while it plays.</p>
-<p><strong>Always the same start:</strong> the clock dividers of the NES run on during reset, so the FPGA waits until they are at a fixed point before the NES leaves reset. Otherwise Super Mario Bros., which waits for vertical blank in a loop, sometimes just misses it and starts one picture later.</p>
+<p><strong>Always the same start:</strong> the clock dividers of the NES run on during reset, so the FPGA waits until they are at a fixed point before the NES leaves reset. Otherwise Super Mario Bros., which waits for vertical blank in a loop, sometimes just misses it and starts one picture later. At 6 of the 12 possible points, the test ROM <code>sprite_overflow_tests - 5.Emulator</code> fails. This is one of the other six.</p>
 <p><strong>File:</strong> a header of 32 bytes (<code>NESTBTN1</code>, checksum of the ROM, number of pictures, number of controllers), then 2 bytes for each change: the buttons, and for how many pictures (0 is 256). With two controllers it is 3 bytes.</p>
 <h2 id="games">Supported mappers and games</h2>
 <p>A mapper is the extra chip in a cartridge. The core accepts 123 mapper numbers. 79 of them were tested with games, and <strong>60 have save states</strong>, which covers 640 of 643 test games.</p>
@@ -1838,9 +1838,9 @@ LD_PRELOAD=/lib/x86_64-linux-gnu/libfreetype.so.6 QT_QPA_PLATFORM=minimal ~/gowi
 <p>All builds meet timing. The tightest number is the logic blocks.</p>
 <div class="t"><table><tr><th></th><th>Released version</th></tr>
 <tr><td>Logic</td><td>85%</td></tr>
-<tr><td>Logic blocks (CLS)</td><td>91%</td></tr>
-<tr><td>HDMI pixel clock (needs 74.25 MHz)</td><td>95.0 MHz</td></tr>
-<tr><td>NES clock (needs 21.45 MHz)</td><td>29.0 MHz</td></tr></table></div>
+<tr><td>Logic blocks (CLS)</td><td>90%</td></tr>
+<tr><td>HDMI pixel clock (needs 74.25 MHz)</td><td>85.7 MHz</td></tr>
+<tr><td>NES clock (needs 21.45 MHz)</td><td>27.4 MHz</td></tr></table></div>
 <p>Block RAM stays at 72%. The numbers go up and down by themselves from build to build, because Gowin places the parts differently each time.</p>
 <h2 id="fwbuild">Building the firmware</h2>
 <p>The compiler, <a href="https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack">xPack riscv-none-elf-gcc</a>
